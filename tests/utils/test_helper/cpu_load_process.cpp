@@ -14,7 +14,9 @@
  * This process will act as a CPU load.
  * This is useful for performance testing, where a realistic CPU load is required
  * to represent a real world calculation. CPU utilization is unbounded, so this process will
- * fully utilize a single core.
+ * fully utilize a single core. We use a prime number algorithm, this is chosen
+ * over alternatives such as CRC, fibonacci, SHA because it cannot easily be optimized by specific hardware instructions
+ * or vectorization.
  *
  * Memory utilization is bounded to MEMORY_LIMIT.
  * The standard algorithm uses O(N) memory, which is not suitable for memory constrained devices.
@@ -281,7 +283,9 @@ int main(int argc, char** argv)
                   << ")\n";
     }
 
-    std::uint64_t last_successful_result = 0U;
+    // By defining this as volatile, we force the compiler to write to this variable each iteration,
+    // preventing the entire calculation being optimized away
+    volatile std::uint64_t last_successful_result = 0U;
     std::uint64_t iteration_count = 0U;
 
     // Continuously calculate primes until timeout, iteration limit, or SIGTERM/SIGINT is received

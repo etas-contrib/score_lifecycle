@@ -42,22 +42,7 @@ using IterationsType = std::uint64_t;
 static constexpr PrimeType DEFAULT_MAX_PRIME = 1'000'000;
 static constexpr TimeoutType DEFAULT_TIMEOUT_SECONDS = 0;
 static constexpr TimeoutType DEFAULT_ITERATIONS = 0;
-static constexpr std::size_t MEMORY_LIMIT = 1024 * 1024;
-
-namespace score::mw::lifecycle::test
-{
-template <>
-inline std::uint64_t ConvertArg<std::uint64_t>(const char* raw_value)
-{
-    return std::strtoull(raw_value, nullptr, 10);
-}
-
-template <>
-inline std::uint32_t ConvertArg<std::uint32_t>(const char* raw_value)
-{
-    return static_cast<std::uint32_t>(std::strtoul(raw_value, nullptr, 10));
-}
-}  // namespace score::mw::lifecycle::test
+static constexpr std::size_t MEMORY_LIMIT = 1024 * 1024;  // 1024KiB
 
 namespace
 {

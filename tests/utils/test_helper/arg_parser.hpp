@@ -75,6 +75,16 @@ template <>
 inline std::string_view ConvertArg<std::string_view>(const char* raw_value)
 {
     return std::string_view{raw_value};
+
+inline std::uint64_t ConvertArg<std::uint64_t>(const char* raw_value)
+{
+    return std::strtoull(raw_value, nullptr, 10);
+}
+
+template <>
+inline std::uint32_t ConvertArg<std::uint32_t>(const char* raw_value)
+{
+    return static_cast<std::uint32_t>(std::strtoul(raw_value, nullptr, 10));
 }
 
 /// @brief Parses all given arguments, supporting both valued arguments and boolean flags.

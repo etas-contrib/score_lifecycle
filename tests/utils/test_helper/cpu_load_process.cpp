@@ -85,6 +85,8 @@ struct IterationsArg
 };
 
 score::cpp::stop_source* global_stop_source = nullptr;
+std::condition_variable cv_shutdown;
+std::mutex mutex_shutdown;
 
 /// @brief Signal handler callback
 void signal_handler(int)
@@ -263,18 +265,13 @@ int main(int argc, char** argv)
         std::cout << "Segmented Sieve of Eratosthenes (Max Prime = " << max_prime << ", Timeout = " << timeout_seconds
                   << "s)\n";
 
-        // Start a thread that will request stop after the timeout
-        timeout_thread = std::thread([&stop_source, timeout_seconds]() {
-            std::chrono::seconds timeout(timeout_seconds);
-            auto total_waited = 0ms;
-            constexpr auto busy_time = 10ms;
-
-            while (!stop_source.stop_requested() && (total_waited < timeout))
-            {
-                std::this_thread::sleep_for(busy_time);
-                total_waited += busy_time;
-            }
-
+        // Start a thread that sleeps adaptively and requests stop
+        timeout_thread = std::thread([&stop_source, stop_token, timeout_seconds]() {
+            std::unique_lock<std::mutex> lock(mutex_shutdown);
+            // Wait up to timeout_seconds OR until notified via signal handler
+            cv_shutdown.wait_for(lock, std::chrono::seconds(timeout_seconds), [&stop_token]() {
+                return stop_token.stop_requested();
+            });
             stop_source.request_stop();
         });
     }
@@ -308,6 +305,8 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, SIG_DFL);
     std::signal(SIGINT, SIG_DFL);
     global_stop_source = nullptr;
+
+    cv_shutdown.notify_all();
 
     if (timeout_thread.joinable())
     {

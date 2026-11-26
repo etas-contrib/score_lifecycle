@@ -11,15 +11,23 @@
  * SPDX-License-Identifier: Apache-2.0
  ********************************************************************************/
 /*
- * This process will act as a CPU load. This is useful for performance testing, where a realistic CPU load is required
- * to represent a real world calculation.
+ * This process will act as a CPU load.
+ * This is useful for performance testing, where a realistic CPU load is required
+ * to represent a real world calculation. CPU utilization is unbounded, so this process will
+ * fully utilize a single core.
+ *
+ * Memory utilization is bounded to MEMORY_LIMIT.
+ * The standard algorithm uses O(N) memory, which is not suitable for memory constrained devices.
+ * To address this we can use a segmented "Sieve of Eratosthenes" algorithm,
+ * where we can introduce memory bounds.
  *
  * An optional parameter can be passed to configure the maximum prime to calculate (--max-prime).
- * The process will continuously calculate primes until the timeout is reached (--timeout).
- * Primes are calculated using a memory-constrained sieve algorithm.
+ * The process will continuously calculate primes until the timeout is reached (--timeout),
+ * or the configured number of iterations (--iterations) is reached.
  */
 
-#include <algorithm>
+#include "tests/utils/test_helper/arg_parser.hpp"
+#include <score/stop_token.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -28,21 +36,17 @@
 #include <thread>
 #include <vector>
 
-#include <score/stop_token.hpp>
-
-#include "tests/utils/test_helper/arg_parser.hpp"
-
 // Define types for configurable parameters
 using HelpType = bool;
 using PrimeType = std::uint64_t;
-using TimeoutType = std::uint32_t;
+using TimeoutType = std::uint64_t;
 using IterationsType = std::uint64_t;
 
 // Define default values
 static constexpr PrimeType DEFAULT_MAX_PRIME = 1'000'000;
 static constexpr TimeoutType DEFAULT_TIMEOUT_SECONDS = 0;
 static constexpr TimeoutType DEFAULT_ITERATIONS = 0;
-static constexpr std::size_t MEMORY_LIMIT = 1024 * 1024;  // 1024KiB
+static constexpr std::size_t MEMORY_LIMIT = 1024 * 64;  // 64KiB
 
 namespace
 {
@@ -78,7 +82,6 @@ struct IterationsArg
 };
 }  // namespace
 
-// Standard Sieve of Eratosthenes to find primes up to limit
 void simpleSieve(int limit, std::vector<int>& primes, const score::cpp::stop_token& stop_token)
 {
     std::vector<bool> isPrime(limit + 1, true);
@@ -88,6 +91,7 @@ void simpleSieve(int limit, std::vector<int>& primes, const score::cpp::stop_tok
         {
             return;
         }
+
         if (isPrime[p])
         {
             for (int i = p * p; i <= limit; i += p)
@@ -105,6 +109,9 @@ void simpleSieve(int limit, std::vector<int>& primes, const score::cpp::stop_tok
     }
 }
 
+/// @brief This is a segmented "Sieve of Eratosthenes" algorithm, which calculates prime numbers up to a limit.
+/// @details
+///
 std::uint64_t calcPrimes(PrimeType n, const score::cpp::stop_token& stop_token)
 {
     std::uint64_t number_of_primes = 0U;
@@ -209,7 +216,7 @@ int main(int argc, char** argv)
             "  --prime-max    Maximum prime number to calculate (default: %llu)\n",
             static_cast<unsigned long long>(DEFAULT_MAX_PRIME));
         std::printf(
-            "  --timeout      Timeout in seconds (default: %u if no iterations specified)\n", DEFAULT_TIMEOUT_SECONDS);
+            "  --timeout      Timeout in seconds (default: %lu if no iterations specified)\n", DEFAULT_TIMEOUT_SECONDS);
         std::printf("  --iterations   Number of iterations to run\n");
         std::printf("\nNote: Only one of --timeout or --iterations can be specified.\n");
         return 0;

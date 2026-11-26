@@ -68,6 +68,18 @@ inline int ConvertArg<int>(const char* raw_value)
     return std::atoi(raw_value);
 }
 
+template <>
+inline std::uint64_t ConvertArg<std::uint64_t>(const char* raw_value)
+{
+    return std::strtoull(raw_value, nullptr, 10);
+}
+
+template <>
+inline std::uint32_t ConvertArg<std::uint32_t>(const char* raw_value)
+{
+    return static_cast<std::uint32_t>(std::strtoul(raw_value, nullptr, 10));
+}
+
 /// @brief Parses all given arguments, supporting both valued arguments and boolean flags.
 ///
 /// Usage:

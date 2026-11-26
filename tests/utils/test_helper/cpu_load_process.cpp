@@ -30,6 +30,7 @@
 #include <score/stop_token.hpp>
 #include <chrono>
 #include <cmath>
+#include <csignal>  // Added for POSIX Signal Handling
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
@@ -47,6 +48,8 @@ static constexpr PrimeType DEFAULT_MAX_PRIME = 1'000'000;
 static constexpr TimeoutType DEFAULT_TIMEOUT_SECONDS = 0;
 static constexpr TimeoutType DEFAULT_ITERATIONS = 0;
 static constexpr std::size_t MEMORY_LIMIT = 1024 * 64;  // 64KiB
+
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -80,6 +83,17 @@ struct IterationsArg
     using type = IterationsType;
     static constexpr type default_value = DEFAULT_ITERATIONS;
 };
+
+score::cpp::stop_source* global_stop_source = nullptr;
+
+/// @brief Signal handler callback
+void signal_handler(int)
+{
+    if (global_stop_source != nullptr)
+    {
+        global_stop_source->request_stop();
+    }
+}
 }  // namespace
 
 void simpleSieve(int limit, std::vector<int>& primes, const score::cpp::stop_token& stop_token)
@@ -152,7 +166,6 @@ std::uint64_t calcPrimes(PrimeType n, const score::cpp::stop_token& stop_token)
         }
 
         // isPrime array for the current segment [low, high]
-        // Index i in this array represents status of the number (low + i)
         std::vector<bool> isPrime(high - low + 1, true);
 
         // Mark multiples of primes found in simpleSieve
@@ -162,7 +175,6 @@ std::uint64_t calcPrimes(PrimeType n, const score::cpp::stop_token& stop_token)
             {
                 return 0;
             }
-
             int p = primes[i];
 
             // Find the minimum number in [low, high] that is a multiple of p
@@ -173,7 +185,6 @@ std::uint64_t calcPrimes(PrimeType n, const score::cpp::stop_token& stop_token)
             }
             if (base == p)
             {
-                // If the multiple is the prime itself, jump to the next multiple
                 base += p;
             }
 
@@ -240,10 +251,13 @@ int main(int argc, char** argv)
 
     score::cpp::stop_source stop_source;
     score::cpp::stop_token stop_token = stop_source.get_token();
+    global_stop_source = &stop_source;
+
+    std::signal(SIGTERM, signal_handler);
+    std::signal(SIGINT, signal_handler);
 
     std::thread timeout_thread;
     const bool use_timeout_mode = timeout_seconds > 0;
-
     if (use_timeout_mode)
     {
         std::cout << "Segmented Sieve of Eratosthenes (Max Prime = " << max_prime << ", Timeout = " << timeout_seconds
@@ -251,7 +265,16 @@ int main(int argc, char** argv)
 
         // Start a thread that will request stop after the timeout
         timeout_thread = std::thread([&stop_source, timeout_seconds]() {
-            std::this_thread::sleep_for(std::chrono::seconds(timeout_seconds));
+            std::chrono::seconds timeout(timeout_seconds);
+            auto total_waited = 0ms;
+            constexpr auto busy_time = 10ms;
+
+            while (!stop_source.stop_requested() && (total_waited < timeout))
+            {
+                std::this_thread::sleep_for(busy_time);
+                total_waited += busy_time;
+            }
+
             stop_source.request_stop();
         });
     }
@@ -264,7 +287,7 @@ int main(int argc, char** argv)
     std::uint64_t last_successful_result = 0U;
     std::uint64_t iteration_count = 0U;
 
-    // Continuously calculate primes until timeout or iteration limit
+    // Continuously calculate primes until timeout, iteration limit, or SIGTERM/SIGINT is received
     while (!stop_token.stop_requested())
     {
         std::uint64_t result = calcPrimes(max_prime, stop_token);
@@ -281,12 +304,18 @@ int main(int argc, char** argv)
         }
     }
 
+    // Reset signal handlers to default behavior to avoid recursion issues
+    std::signal(SIGTERM, SIG_DFL);
+    std::signal(SIGINT, SIG_DFL);
+    global_stop_source = nullptr;
+
     if (timeout_thread.joinable())
     {
         timeout_thread.join();
     }
 
-    std::cout << "Done! Completed " << iteration_count << " iterations. Last result: " << last_successful_result
+    std::cout << "\nDone! Completed " << iteration_count << " iterations. Last result: " << last_successful_result
               << " primes\n";
+
     return 0;
 }

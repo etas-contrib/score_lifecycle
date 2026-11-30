@@ -33,6 +33,7 @@
 #include "score/mw/launch_manager/process_group_manager/iprocess.hpp"
 #include "score/mw/launch_manager/process_group_manager/irun_target_control.hpp"
 #include "score/mw/launch_manager/recovery_client/irecovery_client.h"
+#include "score/mw/launch_manager/watchdog/critical_error.hpp"
 #include "score/mw/lifecycle/execution_error.h"
 #include "score/mw/lifecycle/run_target_activation_source.hpp"
 #include "score/result/error.h"
@@ -43,7 +44,6 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
-#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,6 +72,7 @@ ProcessGroupManager::ProcessGroupManager(
     configuration::GraphConfig&& config,
     std::unique_ptr<saf::daemon::IAliveMonitor> alive_monitor,
     std::shared_ptr<IRecoveryClient> recovery_client,
+    std::unique_ptr<score::mw::lifecycle::internal::watchdog::IWatchdog> watchdog,
     std::unique_ptr<osal::IProcess> process_interface)
     : configuration_(std::move(config)),
       process_interface_(std::move(process_interface)),
@@ -80,10 +81,12 @@ ProcessGroupManager::ProcessGroupManager(
       thread_pool_(nullptr),
       worker_jobs_(nullptr),
       alive_monitor_(std::move(alive_monitor)),
-      recovery_client_(recovery_client)
+      recovery_client_(recovery_client),
+      watchdog_(std::move(watchdog))
 {
     SCORE_LANGUAGE_FUTURECPP_ASSERT_DBG(alive_monitor != nullptr);
     SCORE_LANGUAGE_FUTURECPP_ASSERT_DBG(recovery_client_ != nullptr);
+    SCORE_LANGUAGE_FUTURECPP_ASSERT_DBG(watchdog != nullptr);
     SCORE_LANGUAGE_FUTURECPP_ASSERT_DBG(process_interface != nullptr);
 }
 
@@ -136,6 +139,12 @@ bool ProcessGroupManager::initialize()
 
     alive_monitor_->startMonitoring();
 
+    if (!watchdog_->init())
+    {
+        LM_LOG_ERROR() << "Watchdog initialization failed";
+        return false;
+    }
+
     return true;
 }
 
@@ -162,6 +171,7 @@ void ProcessGroupManager::deinitialize()
     graph_.reset();
     process_map_.reset();
     process_monitor_.reset();
+    watchdog_->deinit();
 }
 
 bool ProcessGroupManager::initializeProcessGroups()
@@ -229,16 +239,22 @@ bool ProcessGroupManager::run()
 
             if (event_queue_->getOverflow())
             {
-                LM_LOG_FATAL() << "ComponentEventQueue overflow - one or more events were lost, aborting";
-                std::abort();
+                watchdog::onCriticalError(
+                    watchdog::CriticalErrorType::kQueueOverflow,
+                    "ComponentEventQueue overflow - one or more events were lost");
             }
 
             if (graph_)
             {
                 processGroupHandler(*graph_);
             }
+
+            watchdog_->serviceWatchdog();
         }
-        LM_LOG_INFO() << "ProcessGroupManager::run() - received SIGTERM, exiting";
+        if (result)
+        {
+            LM_LOG_INFO() << "ProcessGroupManager::run() - received SIGTERM, exiting";
+        }
     }
 
     allProcessGroupsOff();

@@ -32,6 +32,7 @@ cc_library(
         "//score/launch_manager/src/daemon/src/process_group_manager",
         "//score/launch_manager/src/daemon/src/recovery_client",
         "//score/launch_manager/src/daemon/src/recovery_client:irecovery_client",
+        "//score/launch_manager/src/daemon/src/watchdog:iwatchdog",
         "//score/launch_manager/src/lm_control",
         "@score_baselibs//score/filesystem",
         "@score_baselibs//score/language/futurecpp",
@@ -54,6 +55,9 @@ cc_binary(
     }),
     visibility = ["//score/launch_manager:__subpackages__"],
     deps = [
+        # The binary selects the watchdog implementation. Libraries only depend on the interface (iwatchdog), so that
+        # their unit tests can link test doubles. The implementation must set alwayslink = True.
+        "//config:watchdog_impl",
         "//score/launch_manager/src/daemon:run",
     ] + select({
         "//config:lm_use_cout_log": [],

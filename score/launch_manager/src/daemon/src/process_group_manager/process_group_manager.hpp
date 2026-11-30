@@ -33,6 +33,7 @@
 #include "score/mw/launch_manager/process_group_manager/iprocess.hpp"
 #include "score/mw/launch_manager/process_group_manager/irun_target_control.hpp"
 #include "score/mw/launch_manager/recovery_client/irecovery_client.h"
+#include "score/mw/launch_manager/watchdog/iwatchdog.hpp"
 #include "score/result/result.h"
 #include <ctime>
 #include <memory>
@@ -72,12 +73,15 @@ class ProcessGroupManager final : public IRunTargetControl
     /// @param recovery_client A shared pointer to an IRecoveryClient instance for handling recovery operations.
     /// @param supervision_control_notifier A unique pointer to an ISupervisionControlNotifier instance for notifying
     /// the Alive Monitor thread of process state changes.
+    /// @param watchdog The watchdog initialized at the end of initialize() and serviced during the main loop. Must not
+    /// be nullptr.
     /// @param process_interface The interface used to launch and terminate processes. Defaults to the POSIX
     /// ProcessLauncher.
     ProcessGroupManager(
         configuration::GraphConfig&& config,
         std::unique_ptr<saf::daemon::IAliveMonitor> alive_monitor,
         std::shared_ptr<IRecoveryClient> recovery_client,
+        std::unique_ptr<score::mw::lifecycle::internal::watchdog::IWatchdog> watchdog,
         std::unique_ptr<osal::IProcess> process_interface = std::make_unique<osal::ProcessLauncher>());
 
     /// @brief Initializes the process group manager.
@@ -216,6 +220,9 @@ class ProcessGroupManager final : public IRunTargetControl
     PendingActivationQueue pending_activation_queue_{kPendingActivationQueueCapacity};
 
     std::shared_ptr<score::mw::lifecycle::IRecoveryClient> recovery_client_{};
+
+    /// @brief The watchdog serviced during the main loop.
+    std::unique_ptr<score::mw::lifecycle::internal::watchdog::IWatchdog> watchdog_;
 };
 
 }  // namespace score::mw::lifecycle::internal

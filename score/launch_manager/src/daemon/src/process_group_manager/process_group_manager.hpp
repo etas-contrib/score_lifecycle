@@ -21,7 +21,6 @@
 #include "score/mw/launch_manager/common/constants.hpp"
 #include "score/mw/launch_manager/common/identifier_hash.hpp"
 #include "score/mw/launch_manager/configuration/config.hpp"
-#include "score/mw/launch_manager/configuration/watchdog_config.hpp"
 #include "score/mw/launch_manager/osal/wait_for_file.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/component_event.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/component_event_queue.hpp"
@@ -34,7 +33,6 @@
 #include "score/mw/launch_manager/process_group_manager/iprocess.hpp"
 #include "score/mw/launch_manager/process_group_manager/irun_target_control.hpp"
 #include "score/mw/launch_manager/recovery_client/irecovery_client.h"
-#include "score/mw/launch_manager/watchdog/IWatchdogIf.hpp"
 #include "score/result/result.h"
 #include <ctime>
 #include <memory>
@@ -74,16 +72,12 @@ class ProcessGroupManager final : public IRunTargetControl
     /// @param recovery_client A shared pointer to an IRecoveryClient instance for handling recovery operations.
     /// @param supervision_control_notifier A unique pointer to an ISupervisionControlNotifier instance for notifying
     /// the Alive Monitor thread of process state changes.
-    /// @param watchdog A unique pointer to an IWatchdogIf instance serviced during the main loop. May be nullptr in
-    /// legacy configuration where no watchdog is wired.
     /// @param process_interface The interface used to launch and terminate processes. Defaults to the POSIX
     /// ProcessLauncher.
     ProcessGroupManager(
         configuration::GraphConfig&& config,
         std::unique_ptr<saf::daemon::IAliveMonitor> alive_monitor,
         std::shared_ptr<IRecoveryClient> recovery_client,
-        std::unique_ptr<score::mw::lifecycle::internal::watchdog::IWatchdogIf> watchdog,
-        std::optional<configuration::WatchdogConfig>&& watchdog_config,
         std::unique_ptr<osal::IProcess> process_interface = std::make_unique<osal::ProcessLauncher>());
 
     /// @brief Initializes the process group manager.
@@ -189,9 +183,6 @@ class ProcessGroupManager final : public IRunTargetControl
     /// @brief The configuration object associated with the ProcessGroupManager.
     configuration::GraphConfig configuration_;
 
-    /// @brief The configuration object associated with the watchdog.
-    std::optional<configuration::WatchdogConfig> watchdog_config_;
-
     /// @brief The process interface object associated with the ProcessGroupManager.
     std::unique_ptr<osal::IProcess> process_interface_;
 
@@ -225,9 +216,6 @@ class ProcessGroupManager final : public IRunTargetControl
     PendingActivationQueue pending_activation_queue_{kPendingActivationQueueCapacity};
 
     std::shared_ptr<score::mw::lifecycle::IRecoveryClient> recovery_client_{};
-
-    /// @brief The watchdog serviced during the main loop. May be nullptr in legacy configuration.
-    std::unique_ptr<score::mw::lifecycle::internal::watchdog::IWatchdogIf> watchdog_;
 };
 
 }  // namespace score::mw::lifecycle::internal

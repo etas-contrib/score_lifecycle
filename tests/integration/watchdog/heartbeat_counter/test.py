@@ -31,8 +31,8 @@ def test_watchdog_heartbeat_counter(
     the Launch Manager is running and stops increasing while the Launch Manager
     does not execute.
 
-    The heartbeat_monitor component opens the heartbeat shared memory region as
-    described in the integration documentation and observes the counter. It
+    The heartbeat_monitor component reads the heartbeat with the public
+    IHeartbeatReader API and observes the counter. It
     freezes the Launch Manager with SIGSTOP and resumes it with SIGCONT.
 
     Expected Behaviour: The heartbeat increases while the Launch Manager is

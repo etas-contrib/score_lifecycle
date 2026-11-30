@@ -17,8 +17,8 @@ cc_binary(
     name = "heartbeat_monitor",
     srcs = ["heartbeat_monitor.cpp"],
     deps = [
+        "//score/launch_manager:heartbeat_cc",
         "//score/launch_manager:lifecycle_cc",
-        "//tests/integration/watchdog/common:heartbeat",
         "//tests/utils/test_helper:test_runner",
         "@googletest//:gtest_main",
     ],

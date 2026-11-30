@@ -74,7 +74,12 @@ void DefaultWatchdog::deinit() noexcept
 
 std::unique_ptr<IWatchdog> createWatchdog(int /*argc*/, const char* /*argv*/[])
 {
-    return std::make_unique<DefaultWatchdog>();
+    const auto heartbeat_path = score::mw::lifecycle::details::heartbeatRegionName(kDefaultInstanceName);
+    if (!heartbeat_path.has_value())
+    {
+        return nullptr;
+    }
+    return std::make_unique<DefaultWatchdog>(*heartbeat_path);
 }
 
 }  // namespace score::mw::lifecycle::internal::watchdog

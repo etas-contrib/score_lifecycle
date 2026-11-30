@@ -15,41 +15,21 @@
 #define SCORE_MW_LAUNCH_MANAGER_WATCHDOG_DEFAULT_DEFAULT_WATCHDOG_HPP_INCLUDED
 
 #include "score/mw/launch_manager/watchdog/iwatchdog.hpp"
+#include "score/mw/lifecycle/details/heartbeat_layout.hpp"
 
 #include "score/memory/shared/i_shared_memory_resource.h"
 
-#include <atomic>
-#include <cstdint>
 #include <memory>
 #include <string>
-#include <type_traits>
 
 namespace score::mw::lifecycle::internal::watchdog
 {
 
-/// @brief Name of the shared memory region with the Launch Manager heartbeat.
-constexpr const char* kHeartbeatShmPath{"/launch_manager_heartbeat"};
-
-/// @brief Launch Manager heartbeat
-/// @details The Launch Manager creates the region in IWatchdog::init(), writable only by its own user and readable by
-/// everybody, and increments `counter` once per main loop iteration as long as its running successfully.
-/// Reading it with score/memory/shared:
-/// @code
-/// auto resource = score::memory::shared::SharedMemoryFactory::Open(kHeartbeatShmPath, false);
-/// const auto* heartbeat = static_cast<const Heartbeat*>(resource->getUsableBaseAddress());
-/// const auto value = heartbeat->counter.load(std::memory_order_relaxed);
-/// @endcode
-struct Heartbeat
-{
-    std::atomic<std::uint64_t> counter{0U};
-};
-
-static_assert(std::atomic<std::uint64_t>::is_always_lock_free, "The heartbeat counter must be lock-free.");
-static_assert(std::is_standard_layout_v<Heartbeat>, "The heartbeat must have a stable layout.");
+using Heartbeat = score::mw::lifecycle::details::Heartbeat;
 
 /// @brief Default watchdog implementation.
-/// @details Does not service any hardware watchdog. Instead, it publishes a heartbeat counter in shared memory (see
-/// Heartbeat), so that an external application can infer the health of the Launch Manager.
+/// @details Does not service any hardware watchdog. Instead, it publishes a heartbeat counter in shared memory, which
+/// can be read with IHeartbeatReader (//score/launch_manager:heartbeat_cc).
 ///
 /// The default watchdog does not reset the machine. The Launch Manager can only detect some failures itself, so the
 /// integrator is responsible for an external monitor (e.g. observing the heartbeat or the Launch Manager process)
@@ -58,7 +38,7 @@ class DefaultWatchdog final : public IWatchdog
 {
   public:
     /// @param heartbeat_path Name of the heartbeat shared memory region.
-    explicit DefaultWatchdog(std::string heartbeat_path = kHeartbeatShmPath);
+    explicit DefaultWatchdog(std::string heartbeat_path);
 
     /// @brief Creates the heartbeat shared memory region. A stale region left by a previous run is removed first.
     /// @return false if the region cannot be created.

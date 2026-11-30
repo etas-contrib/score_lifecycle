@@ -29,6 +29,7 @@ cc_library(
     deps = [
         "//score/launch_manager/src/daemon/src/common:log",
         "//score/launch_manager/src/daemon/src/watchdog:iwatchdog",
+        "//score/launch_manager/src/lm_heartbeat:heartbeat_layout",
         "@score_communication//score/memory/shared",
     ],
     # onCriticalError() is only referenced by libraries that are linked before this one. Without alwayslink, its

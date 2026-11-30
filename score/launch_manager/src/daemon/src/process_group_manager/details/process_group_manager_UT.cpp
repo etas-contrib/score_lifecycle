@@ -396,11 +396,7 @@ TEST(ProcessGroupManagerTest, InitializeFailsWhenRecoveryClientIsNull)
     auto config = makeMinimalConfig();
 
     ProcessGroupManager pgm(
-        config.takeGraph(),
-        std::move(alive_monitor),
-        nullptr,
-        std::move(watchdog),
-        std::move(process_interface));
+        config.takeGraph(), std::move(alive_monitor), nullptr, std::move(watchdog), std::move(process_interface));
 
     EXPECT_FALSE(pgm.initialize());
     pgm.deinitialize();

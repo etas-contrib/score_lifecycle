@@ -18,12 +18,13 @@
 #include <cstdint>
 #include <memory>
 #include <thread>
+#include <utility>
 
-#include "tests/integration/watchdog/common/heartbeat.hpp"
 #include "tests/utils/test_helper/test_runner.hpp"
+#include <score/mw/lifecycle/iheartbeat_reader.hpp>
 #include <score/mw/lifecycle/report_running.h>
 
-using score::mw::lifecycle::test::HeartbeatReader;
+using score::mw::lifecycle::IHeartbeatReader;
 
 namespace
 {
@@ -63,19 +64,20 @@ class ResumeOnExit
 TEST(WatchdogHeartbeatCounter, StopsIncreasingWhileLaunchManagerIsFrozen)
 {
     const pid_t launch_manager = getppid();
-    std::unique_ptr<HeartbeatReader> heartbeat;
+    std::unique_ptr<IHeartbeatReader> heartbeat;
 
-    TEST_STEP("Open heartbeat shared memory")
+    TEST_STEP("Open heartbeat")
     {
-        heartbeat = HeartbeatReader::open();
-        ASSERT_NE(heartbeat, nullptr) << "Failed to open the heartbeat shared memory region";
+        auto result = IHeartbeatReader::Open();
+        ASSERT_TRUE(result.has_value()) << result.error().Message();
+        heartbeat = std::move(result).value();
     }
 
     TEST_STEP("Heartbeat increases while the Launch Manager is running")
     {
-        const std::uint64_t before = heartbeat->read();
+        const std::uint64_t before = heartbeat->Read();
         std::this_thread::sleep_for(kObservationTime);
-        EXPECT_GT(heartbeat->read(), before);
+        EXPECT_GT(heartbeat->Read(), before);
     }
 
     std::uint64_t frozen{};
@@ -86,13 +88,13 @@ TEST(WatchdogHeartbeatCounter, StopsIncreasingWhileLaunchManagerIsFrozen)
         {
             ASSERT_EQ(kill(launch_manager, SIGSTOP), 0);
             std::this_thread::sleep_for(kStopSettleTime);
-            frozen = heartbeat->read();
+            frozen = heartbeat->Read();
         }
 
         TEST_STEP("Heartbeat does not increase while the Launch Manager is frozen")
         {
             std::this_thread::sleep_for(kObservationTime);
-            EXPECT_EQ(heartbeat->read(), frozen);
+            EXPECT_EQ(heartbeat->Read(), frozen);
         }
 
         TEST_STEP("Resume the Launch Manager")
@@ -104,7 +106,7 @@ TEST(WatchdogHeartbeatCounter, StopsIncreasingWhileLaunchManagerIsFrozen)
     TEST_STEP("Heartbeat increases again after the Launch Manager is resumed")
     {
         std::this_thread::sleep_for(kObservationTime);
-        EXPECT_GT(heartbeat->read(), frozen);
+        EXPECT_GT(heartbeat->Read(), frozen);
     }
 }
 

@@ -24,6 +24,8 @@ namespace score::mw::lifecycle::internal::watchdog
 /// @brief Creates the watchdog used by the Launch Manager.
 /// @details Defined by the implementation library selected with the `//config:watchdog_impl` label flag.
 /// The command-line arguments are passed to the implementation to allow configuration via command-line options.
+/// The Launch Manager stops interpreting arguments at "--". Watchdog options should be placed after it, so that they
+/// cannot collide with Launch Manager options (e.g. `launch_manager -c config.bin -- -channel=1`).
 ///
 /// @param argc Number of command-line arguments.
 /// @param argv Command-line arguments.

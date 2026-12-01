@@ -125,21 +125,28 @@ void reserveFD(int fd)
 /// @return The exit code. 0 for success, non-zero for failure.
 int run(int argc, const char* argv[])
 {
-    constexpr const char* kUsage = "Usage: launch_manager [-c <config>] [-h]\n";
+    constexpr const char* kUsage = "Usage: launch_manager [-c <config>] [-h] [-- <watchdog options>]\n";
     const char* config_path = "etc/launch_manager_config.bin";
     // Only -c and -h are handled here. All other arguments are ignored, they may belong to the watchdog
-    // implementation, which receives the whole command line (see watchdog_factory.hpp). getopt() is not used,
-    // because it would read unknown options like -w/dev/watchdog as a cluster of flags including -c.
+    // implementation, which receives the whole command line (see watchdog_factory.hpp). Parsing stops at "--", so
+    // that watchdog options after it cannot collide with Launch Manager options. getopt() is not used, because it
+    // would read unknown options like -w/dev/watchdog as a cluster of flags including -c.
     for (int i = 1; i < argc; ++i)
     {
         const std::string_view arg{argv[i]};
+        if (arg == "--")
+        {
+            break;
+        }
         if (arg == "-h")
         {
             std::cout << kUsage << "\n"
                       << "Options:\n"
                       << "  -c <config>  Path to the flatbuffer config binary.\n"
                       << "               Default: etc/launch_manager_config.bin\n"
-                      << "  -h           Print this help and exit.\n";
+                      << "  -h           Print this help and exit.\n"
+                      << "  --           End of Launch Manager options. The following arguments are only\n"
+                      << "               interpreted by the watchdog implementation.\n";
             return EXIT_SUCCESS;
         }
         if (arg == "-c")

@@ -331,6 +331,8 @@ void ProcessGroupManager::allProcessGroupsOff()
                     graph_->handleComponentEvent(*event);
                 }
             }
+
+            watchdog_->serviceWatchdog();
         }
 
         if (has_state())

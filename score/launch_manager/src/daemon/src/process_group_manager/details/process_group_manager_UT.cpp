@@ -28,6 +28,7 @@
 
 #include <sched.h>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <future>
@@ -224,6 +225,58 @@ TEST_F(ProcessGroupManagerWatchdogTest, GivenMinimalConfig_ExpectWatchdogService
 
     // Then
     EXPECT_TRUE(run_result);
+}
+
+TEST_F(ProcessGroupManagerWatchdogTest, GivenComponentSlowToTerminate_ExpectWatchdogServiced_WhileShuttingDown)
+{
+    RecordProperty(
+        "Description",
+        "The watchdog is serviced while run() waits for the transition to the Off Run Target, which may take much "
+        "longer than a main loop cycle.");
+
+    // Given
+    // The process never reports its termination, so the shutdown waits for the shutdown timeout of the component.
+    std::atomic<bool> process_started{false};
+    std::atomic<bool> termination_requested{false};
+    std::atomic<std::uint32_t> services_while_shutting_down{0U};
+    ON_CALL(*process_interface_, startProcess)
+        .WillByDefault([this, &process_started](auto& pid, auto& sync, auto&&...) {
+            pid = kMockPid;
+            sync = sync_;
+            process_started = true;
+            return osal::OsalReturnType::kSuccess;
+        });
+    ON_CALL(*process_interface_, requestTermination).WillByDefault([&termination_requested](auto&&...) {
+        termination_requested = true;
+        return osal::OsalReturnType::kSuccess;
+    });
+
+    // Expected
+    expectNormalStartup();
+    EXPECT_CALL(*watchdog_, serviceWatchdog()).WillRepeatedly([&]() {
+        if (termination_requested)
+        {
+            ++services_while_shutting_down;
+        }
+        else if (process_started)
+        {
+            // Leave the main loop, so that the shutdown begins.
+            process_group_manager_->cancel();
+        }
+    });
+    EXPECT_CALL(*watchdog_, deinit()).Times(1);
+    EXPECT_CALL(*alive_monitor_, stopMonitoring()).Times(1);
+
+    // When
+    ASSERT_TRUE(process_group_manager_->initialize());
+    const auto run_result = process_group_manager_->run();
+
+    // Then
+    EXPECT_TRUE(run_result);
+    EXPECT_TRUE(termination_requested);
+    // The shutdown takes at least the shutdown timeout of the component (500 ms) and the wait services the watchdog
+    // about every 10 ms. Only a few services are required, to stay robust against slow test machines.
+    EXPECT_GE(services_while_shutting_down.load(), 10U);
 }
 
 /// @brief Tests in which the Launch Manager terminates. gtest runs test suites ending in "DeathTest" first.

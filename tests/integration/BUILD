@@ -52,6 +52,5 @@ test_suite(
         "//tests/integration/shutdown_signal",
         "//tests/integration/smoke",
         "//tests/integration/switch_run_target",
-        "//tests/integration/watchdog/heartbeat_counter:watchdog_heartbeat_counter",
     ],
 )

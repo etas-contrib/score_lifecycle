@@ -29,8 +29,6 @@ cc_library(
     deps = [
         "//score/launch_manager/src/daemon/src/common:log",
         "//score/launch_manager/src/daemon/src/watchdog:iwatchdog",
-        "//score/launch_manager/src/lm_heartbeat:heartbeat_layout",
-        "@score_communication//score/memory/shared",
     ],
     # onCriticalError() is only referenced by libraries that are linked before this one. Without alwayslink, its
     # object file would not be pulled in, depending on the link order.
@@ -43,8 +41,5 @@ lm_cc_test(
     deps = [
         ":default_watchdog",
         "@googletest//:gtest_main",
-        "@score_communication//score/memory/shared",
-        "@score_communication//score/memory/shared:shared_memory_factory_mock",
-        "@score_communication//score/memory/shared:shared_memory_resource_mock",
     ],
 )

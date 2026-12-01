@@ -66,21 +66,19 @@ configuration from the default path ``etc/launch_manager_config.bin``.
 Watchdog
 --------
 
-By default, the **Launch Manager** provides a heartbeat value in shared memory which is increased on every main loop iteration.
+The **Launch Manager** services the watchdog implementation once per main loop iteration.
 The main loop iteration time is currently hardcoded, see :ref:`known limitations <lm_known_limitations_watchdog>` for details.
-As long as the heartbeat is being updated, the **Launch Manager** is considered healthy.
-In case of a critical error detected by the **Launch Manager**, the **Launch Manager** process exits and the heartbeat stops being updated.
+In case of a critical error detected by the **Launch Manager**, the **Launch Manager** process aborts.
 
-The heartbeat can be read with ``IHeartbeatReader`` from ``@score_lifecycle//score/launch_manager:heartbeat_cc``:
-
-The integrator is responsible for creating a custom application to service an external monitor based on the heartbeat value
-and to escalate or handle critical errors appropriately.
+The default watchdog implementation is currently a placeholder that does not service any watchdog.
+A proper default implementation will be provided later.
+The integrator can already provide a custom watchdog implementation (see below) to supervise the **Launch Manager**.
 
 
 Custom implementation
 ^^^^^^^^^^^^^^^^^^^^^
 
-In case the default implementation does not meet the requirements of the integrator, a custom implementation can be provided.
+To connect the **Launch Manager** to a watchdog (e.g. a hardware watchdog device), a custom implementation can be provided.
 
 A custom implementation is a ``cc_library`` that implements the interface
 ``@score_lifecycle//score/launch_manager:watchdog_interface_cc``.

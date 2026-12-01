@@ -42,11 +42,6 @@ alias(
 )
 
 alias(
-    name = "heartbeat_cc",
-    actual = "//score/launch_manager/src/lm_heartbeat:lm_heartbeat",
-)
-
-alias(
     name = "lifecycle_cc",
     actual = "//score/launch_manager/src/lifecycle_client:lifecycle_client",
 )
@@ -166,7 +161,6 @@ docs_bundle(
         ":alive_cc",
         ":alive_rust",
         ":control_cc",
-        ":heartbeat_cc",
         ":lifecycle_cc",
         ":lifecycle_rust",
     ],

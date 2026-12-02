@@ -150,13 +150,14 @@ bool ProcessGroupManager::initialize()
 
 void ProcessGroupManager::deinitialize()
 {
+    watchdog_->deinit();
+
     pending_activation_queue_.stop();
 
     if (event_queue_)
     {
         event_queue_->stop();
     }
-    os_handler_.reset();
     if (alive_monitor_)
     {
         alive_monitor_->stopMonitoring();
@@ -167,11 +168,11 @@ void ProcessGroupManager::deinitialize()
     // graphs down first would be a use-after-free.
     thread_pool_.reset();
     worker_jobs_.reset();
+    os_handler_.reset();
 
     graph_.reset();
     process_map_.reset();
     process_monitor_.reset();
-    watchdog_->deinit();
 }
 
 bool ProcessGroupManager::initializeProcessGroups()
@@ -380,7 +381,6 @@ void ProcessGroupManager::allProcessGroupsOff()
         LM_LOG_ERROR() << "NOTE: Transition to Off Run Target timed out";
         thread_pool_->stop();
         graph_->forceKillProcesses();
-        thread_pool_.reset();
     }
 }
 

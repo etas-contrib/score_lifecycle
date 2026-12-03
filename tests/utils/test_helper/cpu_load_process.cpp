@@ -13,8 +13,8 @@
 /*
  * This process will act as a CPU load.
  * This is useful for performance testing, where a realistic CPU load is required
- * to represent a real world calculation. CPU utilization is unbounded, so this process will
- * fully utilize a single core. We use a prime number algorithm, this is chosen
+ * to represent a real world calculation. CPU utilization is controlled by the duty cycle argument.
+ * We use a prime number algorithm, this is chosen
  * over alternatives such as CRC, fibonacci, SHA because it cannot easily be optimized by specific hardware instructions
  * or vectorization.
  *
@@ -29,10 +29,11 @@
  */
 
 #include "tests/utils/test_helper/arg_parser.hpp"
+#include <score/mw/lifecycle/report_running.h>
 #include <score/stop_token.hpp>
 #include <chrono>
 #include <cmath>
-#include <csignal>  // Added for POSIX Signal Handling
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
@@ -44,11 +45,14 @@ using HelpType = bool;
 using PrimeType = std::uint64_t;
 using TimeoutType = std::uint64_t;
 using IterationsType = std::uint64_t;
+using ReportRunningType = bool;
+using DutyCycleType = std::uint32_t;
 
 // Define default values
 static constexpr PrimeType DEFAULT_MAX_PRIME = 1'000'000;
 static constexpr TimeoutType DEFAULT_TIMEOUT_SECONDS = 0;
 static constexpr TimeoutType DEFAULT_ITERATIONS = 0;
+static constexpr DutyCycleType DEFAULT_DUTY_CYCLE = 100;
 static constexpr std::size_t MEMORY_LIMIT = 1024 * 64;  // 64KiB
 
 using namespace std::chrono_literals;
@@ -84,6 +88,21 @@ struct IterationsArg
     static constexpr std::string_view name = "--iterations";
     using type = IterationsType;
     static constexpr type default_value = DEFAULT_ITERATIONS;
+};
+
+/// @brief Program argument to report running state using LM API
+struct ReportRunningArg
+{
+    static constexpr std::string_view name = "--report-running";
+    using type = ReportRunningType;
+};
+
+/// @brief Program argument for duty cycle percentage (1 to 100)
+struct DutyCycleArg
+{
+    static constexpr std::string_view name = "--duty-cycle";
+    using type = DutyCycleType;
+    static constexpr type default_value = DEFAULT_DUTY_CYCLE;
 };
 
 score::cpp::stop_source* global_stop_source = nullptr;
@@ -218,21 +237,27 @@ std::uint64_t calcPrimes(PrimeType n, const score::cpp::stop_token& stop_token)
 
 int main(int argc, char** argv)
 {
-    auto [help, max_prime, timeout_seconds, iterations] =
-        score::mw::lifecycle::test::ParseArgs<HelpArg, MaxPrimeArg, TimeoutArg, IterationsArg>(argc, argv);
+    std::signal(SIGTERM, signal_handler);
+    std::signal(SIGINT, signal_handler);
+
+    auto [help, max_prime, timeout_seconds, iterations, report_running_enabled, duty_cycle] = score::mw::lifecycle::
+        test::ParseArgs<HelpArg, MaxPrimeArg, TimeoutArg, IterationsArg, ReportRunningArg, DutyCycleArg>(argc, argv);
 
     if (help)
     {
         std::printf(
             "Usage: ./cpu_load_process [--help] [--prime-max <max_prime>] [--timeout <seconds> | "
-            "--iterations <count>]\n");
-        std::printf("  --help         Show this help message\n");
+            "--iterations <count>] [--report-running] [--duty-cycle <1-100>]\n");
+        std::printf("  --help            Show this help message\n");
         std::printf(
-            "  --prime-max    Maximum prime number to calculate (default: %llu)\n",
+            "  --prime-max       Maximum prime number to calculate (default: %llu)\n",
             static_cast<unsigned long long>(DEFAULT_MAX_PRIME));
         std::printf(
-            "  --timeout      Timeout in seconds (default: %lu if no iterations specified)\n", DEFAULT_TIMEOUT_SECONDS);
-        std::printf("  --iterations   Number of iterations to run\n");
+            "  --timeout         Timeout in seconds (default: %lu if no iterations specified)\n",
+            DEFAULT_TIMEOUT_SECONDS);
+        std::printf("  --iterations      Number of iterations to run\n");
+        std::printf("  --report-running  Report running status via LM API before execution\n");
+        std::printf("  --duty-cycle      Target CPU utilization percentage 1-100 (default: %u)\n", DEFAULT_DUTY_CYCLE);
         std::printf("\nNote: Only one of --timeout or --iterations can be specified.\n");
         return 0;
     }
@@ -240,10 +265,16 @@ int main(int argc, char** argv)
     // Validate that only one of timeout or iterations is specified
     const bool timeout_specified = timeout_seconds > 0;
     const bool iterations_specified = iterations > 0;
-
     if (timeout_specified && iterations_specified)
     {
         std::fprintf(stderr, "Error: Cannot specify both --timeout and --iterations\n");
+        return 1;
+    }
+
+    // Validate duty cycle limits
+    if (duty_cycle < 1 || duty_cycle > 100)
+    {
+        std::fprintf(stderr, "Error: --duty-cycle must be an integer between 1 and 100\n");
         return 1;
     }
 
@@ -253,19 +284,23 @@ int main(int argc, char** argv)
         timeout_seconds = DEFAULT_TIMEOUT_SECONDS;
     }
 
+    // Report running to Lifecycle Management API if requested before starting any load
+    if (report_running_enabled)
+    {
+        std::cout << "Reporting running state to LM API...\n";
+        score::mw::lifecycle::report_running();
+    }
+
     score::cpp::stop_source stop_source;
     score::cpp::stop_token stop_token = stop_source.get_token();
     global_stop_source = &stop_source;
-
-    std::signal(SIGTERM, signal_handler);
-    std::signal(SIGINT, signal_handler);
 
     std::thread timeout_thread;
     const bool use_timeout_mode = timeout_seconds > 0;
     if (use_timeout_mode)
     {
         std::cout << "Segmented Sieve of Eratosthenes (Max Prime = " << max_prime << ", Timeout = " << timeout_seconds
-                  << "s)\n";
+                  << "s, Duty Cycle = " << duty_cycle << "%)\n";
 
         // Start a thread that sleeps adaptively and requests stop
         timeout_thread = std::thread([&stop_source, stop_token, timeout_seconds]() {
@@ -280,7 +315,7 @@ int main(int argc, char** argv)
     else
     {
         std::cout << "Segmented Sieve of Eratosthenes (Max Prime = " << max_prime << ", Iterations = " << iterations
-                  << ")\n";
+                  << ", Duty Cycle = " << duty_cycle << "%)\n";
     }
 
     // By defining this as volatile, we force the compiler to write to this variable each iteration,
@@ -291,11 +326,33 @@ int main(int argc, char** argv)
     // Continuously calculate primes until timeout, iteration limit, or SIGTERM/SIGINT is received
     while (!stop_token.stop_requested())
     {
+        auto start_time = std::chrono::steady_clock::now();
         std::uint64_t result = calcPrimes(max_prime, stop_token);
+        auto end_time = std::chrono::steady_clock::now();
+
         if (result > 0)
         {
             last_successful_result = result;
             iteration_count++;
+
+            // Add sleep to control duty cycle if less than 100% is configured
+            if (duty_cycle < 100)
+            {
+                auto compute_duration = std::chrono::duration_cast<std::chrono::microseconds>(end_time - start_time);
+
+                // Formula: Sleep duration = Compute duration * ((100 - DutyCycle) / DutyCycle)
+                double sleep_ratio = static_cast<double>(100 - duty_cycle) / static_cast<double>(duty_cycle);
+                double total_sleep_us = static_cast<double>(compute_duration.count()) * sleep_ratio;
+                auto sleep_duration = std::chrono::microseconds(static_cast<std::int64_t>(total_sleep_us));
+
+                // Sleep in small increments to remain highly responsive to incoming stop signals
+                auto sleep_start = std::chrono::steady_clock::now();
+                while (!stop_token.stop_requested() &&
+                       (std::chrono::steady_clock::now() - sleep_start) < sleep_duration)
+                {
+                    std::this_thread::sleep_for(1ms);
+                }
+            }
 
             // Check if we've reached the iteration limit (iterations mode only)
             if (!use_timeout_mode && iteration_count >= iterations)
@@ -309,7 +366,6 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, SIG_DFL);
     std::signal(SIGINT, SIG_DFL);
     global_stop_source = nullptr;
-
     cv_shutdown.notify_all();
 
     if (timeout_thread.joinable())

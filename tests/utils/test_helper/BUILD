@@ -198,5 +198,6 @@ cc_binary(
     deps = [
         ":arg_parser",
         ":test_helper",
+        "//score/launch_manager:lifecycle_cc",
     ],
 )

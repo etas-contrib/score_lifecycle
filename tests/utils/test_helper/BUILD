@@ -194,10 +194,26 @@ cc_library(
 cc_binary(
     name = "cpu_load_process",
     srcs = ["cpu_load_process.cpp"],
-    visibility = ["//tests:__subpackages__"],
+    visibility = [
+        "//tests:__subpackages__",
+        "//visibility:public",
+    ],
     deps = [
         ":arg_parser",
         ":test_helper",
         "//score/launch_manager:lifecycle_cc",
+    ],
+)
+
+cc_binary(
+    name = "switch_run_target",
+    srcs = ["switch_run_target.cpp"],
+    visibility = [
+        "//tests:__subpackages__",
+        "//visibility:public",
+    ],
+    deps = [
+        ":arg_parser",
+        "//score/launch_manager/src/lm_control",
     ],
 )

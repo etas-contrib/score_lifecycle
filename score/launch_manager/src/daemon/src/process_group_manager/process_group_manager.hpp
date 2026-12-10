@@ -26,13 +26,13 @@
 #include "score/mw/launch_manager/common/constants.hpp"
 #include "score/mw/launch_manager/common/identifier_hash.hpp"
 #include "score/mw/launch_manager/configuration/config.hpp"
+#include "score/mw/launch_manager/osal/ios_handler.hpp"
 #include "score/mw/launch_manager/osal/wait_for_file.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/component_event.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/component_event_queue.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/component_task.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/graph.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/process/iprocess.hpp"
-#include "score/mw/launch_manager/process_group_manager/details/process/os_handler.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/process/process_launcher.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/process/process_monitor.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/process/safe_process_map.hpp"
@@ -164,8 +164,9 @@ class ProcessGroupManager final : public IRunTargetControl
     /// @return Returns true if initialization was successful, false otherwise.
     bool initializeProcessGroups();
 
-    /// @brief Creates process component objects, including the job queue and worker threads.
-    void createProcessComponentsObjects(std::size_t total_processes);
+    /// @brief Creates process component objects, including the OS handler, the job queue and worker threads.
+    /// @return Returns true if all objects were created, false if the OS handler could not be set up.
+    bool createProcessComponentsObjects(std::size_t total_processes);
 
     /// @brief Respond to a GetActiveRunTarget event.
     void handleGetActiveRunTarget(GetActiveRunTarget* event) const noexcept;
@@ -212,7 +213,7 @@ class ProcessGroupManager final : public IRunTargetControl
     std::unique_ptr<ProcessMonitor> process_monitor_;
 
     /// @brief Waits for child process termination and forwards exit statuses to the process map.
-    std::unique_ptr<OsHandler> os_handler_;
+    std::unique_ptr<osal::IOsHandler> os_handler_;
 
     /// @brief Queue of ComponentEvents produced by worker/OS-handler threads and drained by run()
     /// on the main thread, so all Graph state mutations happen from a single thread.

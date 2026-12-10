@@ -305,7 +305,6 @@ MOCK_SYSCALLS_WRAPPED_SYMBOLS = [
     "fork",
     "execve",
     "kill",
-    "wait",
     "shm_open",
     "shm_unlink",
     "ftruncate",

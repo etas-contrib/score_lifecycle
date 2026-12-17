@@ -47,7 +47,7 @@
     slogger2 -m -s 253952 -G 7 -V -g 486
     waitfor /dev/slog2
 
-    # Required to support POSIX pipes (used e.g. by service discovery)
+    # Required to support POSIX pipes
     echo "---> Starting Pipe"
     pipe
     waitfor /dev/pipe
@@ -58,26 +58,14 @@
     random
     waitfor /dev/random
 
-    # Service discovery depends on inotify, which requires fsevmgr
-    echo "---> Starting fsevmgr"
-    fsevmgr
-    waitfor /dev/fsnotify
-
-    # Create RAM disks for the ITF test harness and temporary files.
+    # Create a RAM disk for the ITF test harness and temporary files.
     echo "---> Starting devb-ram"
-    devb-ram ram capacity=1 blk ramdisk=10m,cache=512k,vnode=256 2>/dev/null
-    waitfor /dev/ram0
     devb-ram ram capacity=1 blk ramdisk=256m,cache=512k,vnode=256 2>/dev/null
-    waitfor /dev/ram1
-
-    echo "---> Mounting discovery RAM disk"
-    mkqnx6fs -q /dev/ram0
-    mount /dev/ram0 /tmp_discovery
-    chmod 777 /tmp_discovery
+    waitfor /dev/ram0
 
     echo "---> Mounting temporary RAM disk"
-    mkqnx6fs -q /dev/ram1
-    mount /dev/ram1 /tmp
+    mkqnx6fs -q /dev/ram0
+    mount /dev/ram0 /tmp
     chmod 777 /tmp
 
     # Networking stack for SSH-based ITF test harness communication. On the
@@ -117,7 +105,6 @@ libcam.so.2                              # CAM library for device access
 libcrypto.so.3                           # OpenSSL 3 crypto library (needed by qcrypto-openssl-3 plugin)
 libexpat.so.2                            # XML parser library (needed by ifconfig)
 libfdt.so.1                              # Flattened device tree library (needed by mods-fdt)
-libfsnotify.so.1                         # File system notification library
 libgcc_s.so.1                            # GCC runtime support library
 libjail.so.1                             # Jail/sandbox library (needed by ifconfig)
 libm.so                                  # Math library
@@ -167,7 +154,6 @@ toybox                                   # Minimal Unix utilities collection (re
 #############################################
 devb-ram                                 # RAM disk block device manager
 devc-serpl011                            # Serial port driver for PL011 UART controllers (console access)
-fsevmgr                                  # File system event manager
 if_up                                    # Bring network interface up
 ifconfig                                 # Configure network interfaces
 ksh                                      # Korn shell - provides command-line interface and scripting

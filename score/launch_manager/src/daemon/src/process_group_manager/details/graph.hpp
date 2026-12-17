@@ -38,7 +38,7 @@
 #include "score/mw/launch_manager/process_group_manager/details/transition.hpp"
 #include "score/mw/launch_manager/process_group_manager/irun_target_control.hpp"
 #include "score/mw/launch_manager/process_group_manager/run_target.hpp"
-#include "score/mw/lifecycle/details/lm_control_service.h"
+#include "score/mw/lifecycle/execution_error.h"
 #include "score/mw/lifecycle/run_target_activation_source.hpp"
 #include <score/stop_token.hpp>
 

@@ -19,10 +19,10 @@ from attribute_plugin import add_test_properties
 DAEMONS = ["devc-ser8250", "pci-server", "random", "io-sock", "sshd"]
 
 # Expected QNX devices
-DEVICES = ["/dev/ser1", "/dev/pci", "/dev/random", "/dev/socket", "/dev/ram1"]
+DEVICES = ["/dev/ser1", "/dev/pci", "/dev/random", "/dev/socket", "/dev/ram0"]
 
 # Directories that were mounted during startup and expected to be writable
-WRITABLE_DIRECTORIES = ["/tmp", "/tmp_discovery"]
+WRITABLE_DIRECTORIES = ["/tmp"]
 
 
 def run(target, command):

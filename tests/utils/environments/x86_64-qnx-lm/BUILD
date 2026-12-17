@@ -34,15 +34,6 @@ pkg_files(
     prefix = "/etc",
 )
 
-# mw::com looks up its configuration in ./etc relative to the working
-# directory, which is / for the Launch Manager.
-pkg_files(
-    name = "mw_com_config.json",
-    srcs = ["//tests/utils/environments:mw_com_config.json"],
-    attributes = pkg_attributes(mode = "0444"),
-    prefix = "/etc",
-)
-
 launch_manager_config(
     name = "lm_config",
     config = ":launch_manager_config.json",
@@ -68,7 +59,6 @@ qnx_ifs(
         ":launch_manager_pkg",
         ":lm_config_pkg",
         ":logging_config.json",
-        ":mw_com_config.json",
     ],
     build_file = ":init.build",
     target_compatible_with = ["@platforms//os:qnx"],

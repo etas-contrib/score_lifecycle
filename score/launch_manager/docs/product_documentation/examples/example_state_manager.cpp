@@ -13,7 +13,6 @@
 
 #include <score/mw/lifecycle/ilm_control.hpp>
 #include <score/mw/lifecycle/report_running.h>
-#include <score/span.hpp>
 #include <unistd.h>
 #include <stdlib.h>
 #include <atomic>
@@ -25,12 +24,10 @@
 #include <utility>
 #include <vector>
 
-#include "score/mw/com/runtime.h"
 #include "score/mw/lifecycle/fixed_string.hpp"
 #include "score/mw/lifecycle/run_target_activation_source.hpp"
 #include "score/result/error.h"
 #include "score/result/result.h"
-#include "score/string_manipulation/arguments/arguments.h"
 
 using namespace std::literals::chrono_literals;
 
@@ -45,11 +42,8 @@ void signalHandler(int /*signal*/)
     exitRequested = 1;
 }
 
-int main(int argc, const char* argv[])
+int main()
 {
-    // initialize com, needed if you are giving the mw_conf.json as an argument
-    score::mw::com::runtime::InitializeRuntime(score::string_manipulation::GetArguments(argc, argv));
-
     // register signal handler
     if (std::signal(SIGTERM, signalHandler) == SIG_ERR)
     {
@@ -57,10 +51,7 @@ int main(int argc, const char* argv[])
         return EXIT_FAILURE;
     }
 
-    // report running to LM
-    score::mw::lifecycle::report_running();
-
-    // create a client
+    // create a client; the instance specifier must not be empty, its value is ignored
     auto client_result = score::mw::lifecycle::ILmControl::Create("StateManager/LaunchManager/Instance");
     if (!client_result.has_value())
     {
@@ -91,6 +82,18 @@ int main(int argc, const char* argv[])
         std::cerr << "Failed to register activation callback " << register_result.error() << std::endl;
         return EXIT_FAILURE;
     }
+
+    // connect to the Launch Manager before reporting kRunning: results are not buffered, so the result of the initial
+    // activation would be missed otherwise
+    const auto connection_result = client->wait_for_connection(std::chrono::seconds{1});
+    if (!connection_result.has_value())
+    {
+        std::cerr << "Failed to connect to the Launch Manager " << connection_result.error() << std::endl;
+        return EXIT_FAILURE;
+    }
+
+    // report running to LM
+    score::mw::lifecycle::report_running();
 
     // This activation will be queued until the initial run target activation is complete
     const auto result = client->activate_run_target(

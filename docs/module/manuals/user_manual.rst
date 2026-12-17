@@ -54,8 +54,8 @@ Dependencies
 The module depends on the following S-CORE modules, which are consumed through Bazel:
 
 * ``score_baselibs``: common base libraries (for example ``score::Result`` and ``span``).
-* ``score_communication``: ``mw::com``, used for the communication between the State Manager and the Launch Manager
-  (see :ref:`lm_integration`).
+* ``score_communication``: ``message_passing``, used for the communication between the State Manager and the
+  Launch Manager (see :ref:`lm_integration`).
 * ``score_logging``: ``mw::log``, used by the Launch Manager for logging.
 * ``score_crates``: Rust crates used by the Rust parts of the module.
 

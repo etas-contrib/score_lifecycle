@@ -28,14 +28,17 @@
 #include <vector>
 
 #include "score/filesystem/path.h"
+#include "score/message_passing/engine.h"
+#include "score/message_passing/server_factory.h"
 #include "score/mw/launch_manager/alive_monitor/IAliveMonitor.hpp"
 #include "score/mw/launch_manager/alive_monitor/details/daemon/AliveMonitorImpl.hpp"
+#include "score/mw/launch_manager/common/identifier_hash.hpp"
 #include "score/mw/launch_manager/common/kernel_trace.hpp"
 #include "score/mw/launch_manager/common/log.hpp"
 #include "score/mw/launch_manager/configuration/component_config.hpp"
 #include "score/mw/launch_manager/configuration/config.hpp"
 #include "score/mw/launch_manager/configuration/flatbuffer_config_loader.hpp"
-#include "score/mw/launch_manager/control/control_provider.hpp"
+#include "score/mw/launch_manager/control/control_server.hpp"
 #include "score/mw/launch_manager/osal/ipc_comms.hpp"
 #include "score/mw/launch_manager/process_group_manager/process_group_manager.hpp"
 #include "score/mw/launch_manager/recovery_client/irecovery_client.h"
@@ -49,6 +52,39 @@
 
 namespace score::mw::lifecycle::internal
 {
+
+namespace
+{
+
+/// @brief Creates the message_passing engine of the LmControl endpoint. It logs warnings and errors only.
+std::shared_ptr<score::message_passing::Engine> makeEngine()
+{
+    using score::message_passing::LogSeverity;
+    return std::make_shared<score::message_passing::Engine>(
+        score::cpp::pmr::get_default_resource(), [](LogSeverity severity, score::message_passing::LogItems items) {
+            if (severity <= LogSeverity::kWarn)
+            {
+                score::message_passing::GetCerrLogger()(severity, items);
+            }
+        });
+}
+
+/// @brief Collects the components of type State_Manager; only their processes may control the Launch Manager.
+std::vector<IdentifierHash> stateManagersOf(const std::vector<configuration::ComponentConfig>& components)
+{
+    std::vector<IdentifierHash> state_managers;
+    for (const configuration::ComponentConfig& component : components)
+    {
+        if (component.component_properties.application_profile.application_type ==
+            configuration::ApplicationType::StateManager)
+        {
+            state_managers.emplace_back(component.name);
+        }
+    }
+    return state_managers;
+}
+
+}  // namespace
 
 /// @brief Runs the LCM daemon.
 /// This function runs the LCM daemon by calling the run() method of the provided
@@ -220,39 +256,47 @@ int run(int argc, const char* argv[])
         std::unique_ptr<saf::daemon::IAliveMonitor> healthMonitor{std::make_unique<saf::daemon::AliveMonitorImpl>(
             recoveryClient, config_result.value().takeAliveSupervision(), supervised_components)};
 
+        // Before the graph moves into the ProcessGroupManager.
+        std::vector<IdentifierHash> state_managers = stateManagersOf(config_result.value().graph().components_);
+
         auto process_group_manager = std::make_unique<ProcessGroupManager>(
             config_result.value().takeGraph(), std::move(healthMonitor), recoveryClient, std::move(watchdog));
 
-        std::unique_ptr<ControlProvider> control_provider;
+        std::shared_ptr<score::message_passing::Engine> engine;
+        std::optional<score::message_passing::ServerFactory> server_factory;
+        std::optional<ControlServer> control_server;
 
         if (process_group_manager->initialize())
         {
             tracePoint("lm:pgm_initialized");
-            score::Result<std::unique_ptr<ControlProvider>> control_provider_result =
-                ControlProvider::Create(process_group_manager.get());
+            engine = makeEngine();
+            server_factory.emplace(engine);
+            control_server.emplace(
+                *server_factory,
+                process_group_manager->trackedProcesses(),
+                *process_group_manager,
+                std::move(state_managers));
+            const bool listening = control_server->startListening();
             tracePoint("lm:control_provider_initialized");
 
-            if (!control_provider_result.has_value())
+            if (!listening)
             {
-                LM_LOG_FATAL() << "Failed to set up LmControl service provider:"
-                               << control_provider_result.error().Message();
+                LM_LOG_FATAL() << "Failed to set up the LmControl endpoint";
                 exit_code = EXIT_FAILURE;
             }
-            else
+            else if (runLCMDaemon(*process_group_manager))
             {
-                control_provider = std::move(control_provider_result).value();
-                if (runLCMDaemon(*process_group_manager))
-                {
-                    exit_code = EXIT_SUCCESS;
-                }
+                exit_code = EXIT_SUCCESS;
             }
         }
 
         if (process_group_manager)
         {
-            // Handlers registered by the control provider hold a pointer to the process group manager,
-            // so stop serving requests before destroying it.
-            control_provider.reset();
+            // The server serves requests from the process group manager and identifies clients by its process map,
+            // so stop serving requests before deinitializing it. The last reference to the engine joins its thread.
+            control_server.reset();
+            server_factory.reset();
+            engine.reset();
             process_group_manager->deinitialize();
             process_group_manager.reset();
         }

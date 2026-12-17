@@ -287,7 +287,7 @@ cc_library(
         "//score/launch_manager/src/daemon/src/process_group_manager/details/process:iprocess",
         "//score/launch_manager/src/daemon/src/process_group_manager/details/process:process_handling",
         "//score/launch_manager/src/daemon/src/watchdog:iwatchdog",
-        "//score/launch_manager/src/lm_control",
+        "//score/launch_manager/src/lm_control:lm_control_api",
         "@score_baselibs//score/language/futurecpp",
         "@score_baselibs//score/result",
         "@score_baselibs//score/result:error",

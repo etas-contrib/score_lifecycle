@@ -20,6 +20,7 @@
 #include <string_view>
 
 #include "score/mw/launch_manager/alive_monitor/IAliveMonitor.hpp"
+#include "score/mw/launch_manager/common/client_identities.hpp"
 #include "score/mw/launch_manager/common/concurrency/mpmc_concurrent_queue.hpp"
 #include "score/mw/launch_manager/common/concurrency/mpsc_bounded_queue.hpp"
 #include "score/mw/launch_manager/common/concurrency/thread_pool.hpp"
@@ -110,6 +111,10 @@ class ProcessGroupManager final : public IRunTargetControl
     [[nodiscard]] score::Result<void> setRequestedRunTarget(IdentifierHash run_target, bool force) noexcept override;
 
     void registerActiveRunTargetCallback(ActivationCallbackT callback) noexcept override;
+
+    /// @brief Identifies the processes launched and tracked by the Launch Manager.
+    /// @warning Valid only between initialize() and deinitialize().
+    [[nodiscard]] const IClientIdentities& trackedProcesses() const noexcept;
 
   private:
     /// @brief Drains every ComponentEvent currently queued to the (single) graph managed by this

@@ -20,7 +20,6 @@
 #include <string>
 #include <string_view>
 
-#include "score/mw/lifecycle/details/lm_control_impl.hpp"
 #include "score/mw/lifecycle/ilm_control.hpp"
 
 namespace score::mw::lifecycle
@@ -29,61 +28,6 @@ namespace
 {
 
 constexpr std::string_view kValidSpecifier = "StateManager/LaunchManager/Instance";
-
-// Tests inject FakeLmControl via CreateLmControl<Impl> (#688); the mw::com-backed
-// implementation is covered by lm_control_impl_UT.cpp.
-
-/// @brief Fake ILmControl with a scriptable init() result; state is static
-/// because CreateLmControl default-constructs its Impl. reset() between tests.
-class FakeLmControl final : public ILmControl
-{
-  public:
-    score::Result<void> init(std::string_view instance_specifier) noexcept
-    {
-        ++init_call_count;
-        last_instance_specifier = std::string{instance_specifier};
-        if (next_init_error.has_value())
-        {
-            return score::MakeUnexpected(next_init_error.value());
-        }
-        return {};
-    }
-
-    score::Result<void> wait_for_connection(std::chrono::milliseconds, const score::cpp::stop_token&) override
-    {
-        return {};
-    }
-
-    score::Result<void> activate_run_target(RunTargetName, ActivationType) override
-    {
-        return {};
-    }
-
-    score::Result<void> register_run_target_activation_callback(ActivationCallback) override
-    {
-        return {};
-    }
-
-    score::Result<RunTargetName> get_active_run_target() override
-    {
-        return RunTargetName{kValidSpecifier};
-    }
-
-    static void reset() noexcept
-    {
-        next_init_error.reset();
-        init_call_count = 0U;
-        last_instance_specifier.clear();
-    }
-
-    static std::optional<ExecErrc> next_init_error;
-    static std::size_t init_call_count;
-    static std::string last_instance_specifier;
-};
-
-std::optional<ExecErrc> FakeLmControl::next_init_error{};
-std::size_t FakeLmControl::init_call_count{0U};
-std::string FakeLmControl::last_instance_specifier{};
 
 /// @brief ILmControl that records the arguments of activate_run_target() and returns a scripted result.
 class RecordingLmControl final : public ILmControl
@@ -131,45 +75,27 @@ class ILmControlUT : public ::testing::Test
         // The following two equivalence classes are tested here:
         // * Return a valid instance
         // * Return an error
-        // The different error cases are tested in the underlying impl class LmControlImpl unit tests
-
-        FakeLmControl::reset();
+        // The behaviour of the instance is tested in the LmControlImpl unit tests.
     }
 };
 
-TEST_F(ILmControlUT, ReturnsValidInstanceAndForwardsSpecifier)
+TEST_F(ILmControlUT, ReturnsValidInstanceForANonEmptySpecifier)
 {
     RecordProperty(
         "Description",
-        "CreateLmControl returns a valid instance when init() succeeds, "
-        "initializing the implementation exactly once with the given instance specifier.");
+        "ILmControl::Create returns a valid instance for any non-empty instance specifier. It does not connect, so "
+        "no Launch Manager is required.");
 
-    auto result = internal::CreateLmControl<FakeLmControl>(kValidSpecifier);
+    auto result = ILmControl::Create(kValidSpecifier);
 
     ASSERT_TRUE(result.has_value());
     EXPECT_NE(result.value(), nullptr);
-    EXPECT_EQ(FakeLmControl::init_call_count, 1U);
-    EXPECT_EQ(FakeLmControl::last_instance_specifier, kValidSpecifier);
-}
-
-TEST_F(ILmControlUT, PropagatesInitError)
-{
-    RecordProperty("Description", "CreateLmControl forwards the error that init() reports.");
-
-    FakeLmControl::next_init_error = ExecErrc::kCommunicationError;
-
-    auto result = internal::CreateLmControl<FakeLmControl>(kValidSpecifier);
-
-    ASSERT_FALSE(result.has_value());
-    EXPECT_EQ(result.error(), ExecErrc::kCommunicationError);
 }
 
 TEST_F(ILmControlUT, ReturnsInitErrorForInvalidSpecifier)
 {
     RecordProperty(
-        "Description",
-        "ILmControl::Create returns kInvalidArguments error for an invalid instance specifier. The specifier "
-        "is rejected by validation before any communication is attempted, so no mw::com runtime is required.");
+        "Description", "ILmControl::Create returns kInvalidArguments error for an empty instance specifier.");
 
     auto result = ILmControl::Create("");
 

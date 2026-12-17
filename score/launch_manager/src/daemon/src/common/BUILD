@@ -103,6 +103,15 @@ lm_cc_test(
 )
 
 cc_library(
+    name = "client_identities",
+    hdrs = ["client_identities.hpp"],
+    include_prefix = "score/mw/launch_manager/common",
+    strip_include_prefix = "/score/launch_manager/src/daemon/src/common",
+    visibility = ["//score:__subpackages__"],
+    deps = [":identifier_hash"],
+)
+
+cc_library(
     name = "constants",
     hdrs = ["constants.hpp"],
     include_prefix = "score/mw/launch_manager/common",

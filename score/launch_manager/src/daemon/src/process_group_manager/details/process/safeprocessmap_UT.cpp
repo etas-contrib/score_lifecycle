@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -175,6 +176,35 @@ TEST_F(SafeProcessMapTest, MatchedEntryIsRemoved)
     EXPECT_EQ(
         sut_.insertIfNotTerminated(1000, &callback_).type,
         score::mw::lifecycle::internal::SafeProcessMapReturnType::kInserted);
+}
+
+TEST_F(SafeProcessMapTest, IdentifiesOnlyTrackedProcesses)
+{
+    RecordProperty(
+        "Description",
+        "identify returns the component of a pid while it is tracked, and std::nullopt for an unknown pid, for a pid "
+        "with only an exit status, and after the termination was matched.");
+
+    // given
+    const score::mw::lifecycle::IdentifierHash component_id{"state_manager"};
+    ON_CALL(callback_, getIdentifier()).WillByDefault(Return(component_id));
+    const IClientIdentities& identities = sut_;
+
+    // unknown pid
+    EXPECT_EQ(identities.identify(1000), std::nullopt);
+
+    // tracked pid
+    ASSERT_EQ(sut_.insertIfNotTerminated(1000, &callback_).type, SafeProcessMapReturnType::kInserted);
+    EXPECT_EQ(identities.identify(1000), std::optional{component_id});
+    EXPECT_EQ(identities.identify(1001), std::nullopt);
+
+    // only an exit status stored
+    sut_.findTerminated(2000, 0);
+    EXPECT_EQ(identities.identify(2000), std::nullopt);
+
+    // termination matched, the pid is no longer tracked
+    sut_.findTerminated(1000, 0);
+    EXPECT_EQ(identities.identify(1000), std::nullopt);
 }
 
 TEST_F(SafeProcessMapTest, TerminationHandlerMayAccessMapWhenFindTerminatedMatches)

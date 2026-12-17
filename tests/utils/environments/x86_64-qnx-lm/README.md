@@ -13,7 +13,7 @@
 
 # QNX x86_64 QEMU image with the Launch Manager as first process
 
-In this image, the startup script starts only the services that mw::com needs.
+In this image, the startup script starts only slogger2 and the pipe manager.
 After that it starts the Launch Manager. The Launch Manager starts all other
 services with [launch_manager_config.json](launch_manager_config.json).
 

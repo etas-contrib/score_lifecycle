@@ -82,7 +82,7 @@
                     "is_self_terminating": true
                 },
                 "ready_condition": {
-                    "file_state": {"file_path": "/dev/ram1"}
+                    "file_state": {"file_path": "/dev/ram0"}
                 }
             }
         },
@@ -90,7 +90,7 @@
             "description": "Format the /tmp RAM disk",
             "component_properties": {
                 "binary_name": "mkqnx6fs",
-                "process_arguments": ["-q", "/dev/ram1"],
+                "process_arguments": ["-q", "/dev/ram0"],
                 "depends_on": ["devb_ram_tmp"],
                 "application_profile": {
                     "is_self_terminating": true
@@ -102,7 +102,7 @@
             "description": "Mount the /tmp RAM disk",
             "component_properties": {
                 "binary_name": "mount",
-                "process_arguments": ["/dev/ram1", "/tmp"],
+                "process_arguments": ["/dev/ram0", "/tmp"],
                 "depends_on": ["mkqnx6fs_tmp"],
                 "application_profile": {
                     "is_self_terminating": true

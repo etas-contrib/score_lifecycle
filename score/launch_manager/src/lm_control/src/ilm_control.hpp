@@ -45,6 +45,15 @@ using RunTargetName = FixedString<kMaxRunTargetNameLength>;
 /// Launch Manager exclusively through this interface. The concrete implementation
 /// is an internal detail - it is not visible in this header.
 ///
+/// @par Connection
+/// The instance connects to the Launch Manager over message_passing in
+/// wait_for_connection(). A request without a connection makes one attempt to
+/// connect. Call wait_for_connection() before reporting kRunning: activation
+/// results are not buffered. The Launch Manager admits only a process it
+/// launched for a `State_Manager` component, one at a time; use one instance per
+/// process.
+/// The State Manager and the Launch Manager must come from the same release.
+///
 /// @par Usage
 /// ```cpp
 /// auto result = ILmControl::Create();
@@ -67,6 +76,9 @@ class ILmControl
     /// The subscriber sees every settling.
     ///
     /// @note The callback must not throw exceptions.
+    /// @note The callback runs on the IPC thread of the client. Requests to the
+    ///       Launch Manager from inside the callback fail with kCommunicationError.
+    ///       The callback may run before activate_run_target() returns.
     ///
     /// @param[in] activationSource   What caused the activation to occur.
     /// @param[in] activatedRunTarget The Run Target that was activated - may
@@ -77,37 +89,29 @@ class ILmControl
     /// @brief Factory method - create a ILmControl instance.
     ///
     /// @warning **Work in progress  API shape not yet finalised.**
-    ///          The signature and behaviour of this method may change. Open
-    ///          questions include how much of the mw::com initialisation and
-    ///          configuration is the caller's responsibility versus handled
-    ///          internally, and whether the instance specifier is the right
-    ///          abstraction to expose at this level. Do not treat this interface
-    ///          as stable until these decisions are resolved.
+    ///          The signature and behaviour of this method may change. In
+    ///          particular, the instance specifier is kept for source
+    ///          compatibility only.
     ///
-    /// Initiates the mw::com service discovery to the Launch Manager.
-    /// Until the connection is established, method calls return kCommunicationError.
+    /// Does not connect yet; see the connection notes of the class. No mw::com
+    /// set-up is needed.
     ///
-    /// @pre mw::com must be fully initialized by the caller before invoking
-    ///      this function. Create() does not initialize mw::com internally.
-    ///
-    /// @param[in] instance_specifier  The mw::com instance specifier identifying
-    ///                                the Launch Manager service. Must be a
-    ///                                non-empty, valid specifier string. An empty
-    ///                                or malformed value is treated as an error.
+    /// @param[in] instance_specifier  Must not be empty. Its value is ignored.
     ///
     /// @returns A unique_ptr to the ILmControl instance on success.
     ///
-    /// @error kInvalidArguments instance_specifier is empty or malformed.
-    /// @error kCommunicationError The service discovery could not be started.
+    /// @error kInvalidArguments instance_specifier is empty.
+    /// @error kGeneralError     The instance could not be created.
     static score::Result<std::unique_ptr<ILmControl>> Create(std::string_view instance_specifier);
 
     /// @brief Blocks until the client is connected to the Launch Manager.
     ///
-    /// Sleeps on a condition variable until service discovery has produced a
-    /// connected proxy, the timeout expires, or a stop is requested via the
-    /// stop token.
-    ///
-    /// @warning This method might block for longer than the given timeout.
+    /// Connects and repeats the attempt until the Launch Manager admitted the
+    /// connection, the timeout expired, or a stop is requested via the stop
+    /// token. Returns at once if connected already. Call it before reporting
+    /// kRunning, so that the result of the initial activation is not lost; a
+    /// just launched State Manager may need a few attempts until the Launch
+    /// Manager knows its process.
     ///
     /// @param[in] timeout     Maximum time to wait for the connection.
     /// @param[in] stop_token  Allows another thread to abort the wait early. A default
@@ -115,8 +119,9 @@ class ILmControl
     ///
     /// @returns void once connected.
     ///
-    /// @error kCommunicationError The connection was not established within the timeout,
-    ///                            or the wait was stopped via the stop token.
+    /// @error kCommunicationError The connection was not admitted within the timeout, or
+    ///                            the wait was stopped via the stop token. A process the
+    ///                            Launch Manager does not admit fails only at the timeout.
     virtual score::Result<void> wait_for_connection(
         std::chrono::milliseconds timeout = std::chrono::milliseconds(500),
         const score::cpp::stop_token& stop_token = score::cpp::stop_token{}) = 0;
@@ -153,8 +158,8 @@ class ILmControl
     /// @error kRequestQueueIsFull   Activation was rejected because Launch Manager cannot accept another activation
     /// request.
     /// @error kRunTargetDoesntExist Name of the requested Run Target does not exist in current configuration.
-    /// @error kCommunicationError         Connection with Launch Manager could not be established and request cannot be
-    /// sent.
+    /// @error kCommunicationError         Not connected, and the one connection attempt failed; or the connection failed
+    /// while sending. Nothing was requested.
     virtual score::Result<void> activate_run_target(
         RunTargetName runTargetName,
         ActivationType activation_type = ActivationType::Queued) = 0;
@@ -177,6 +182,11 @@ class ILmControl
     /// supported defensively: a second call overrides the previous
     /// setting. There is no un-register path; empty callbacks are rejected.
     ///
+    /// Only stores the callback; it does not connect. Results arrive only while
+    /// connected and are not buffered: register the callback and call
+    /// wait_for_connection() before reporting kRunning, so that the result of
+    /// the initial activation is not lost.
+    ///
     /// @param[in] callback The callback to invoke when Run Target activation finishes.
     ///
     /// @returns void on success.
@@ -196,8 +206,9 @@ class ILmControl
     ///
     /// @error kActivationInProgress Launch Manager is currently executing a Run Target
     ///                              activation and thus there is no single Run Target active.
-    /// @error kCommunicationError   Connection with Launch Manager could not be established
-    ///                              and information about active Run Target cannot be retrieved.
+    /// @error kShuttingDown         Launch Manager is shutting down.
+    /// @error kCommunicationError   Not connected, and the one connection attempt failed; or
+    ///                              the connection failed while sending.
     virtual score::Result<RunTargetName> get_active_run_target() = 0;
 
   protected:

@@ -62,4 +62,19 @@ SafeProcessMapInsertResult SafeProcessMap::insertIfNotTerminated(osal::ProcessID
     return SafeProcessMapInsertResult{result.type, result.match.value_or(0)};
 }
 
+std::optional<IdentifierHash> SafeProcessMap::identify(pid_t pid) const
+{
+    std::lock_guard map_lock(map_mutex_);
+    const auto it = process_map_.find(pid);
+    if (it == process_map_.end())
+    {
+        return std::nullopt;
+    }
+    if (const auto* const component = std::get_if<std::reference_wrapper<IComponent>>(&it->second))
+    {
+        return component->get().getIdentifier();
+    }
+    return std::nullopt;
+}
+
 }  // namespace score::mw::lifecycle::internal

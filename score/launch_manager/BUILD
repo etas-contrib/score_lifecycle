@@ -22,11 +22,6 @@ alias(
 )
 
 alias(
-    name = "example_com_config",
-    actual = "//tests/utils/environments:mw_com_config.json",
-)
-
-alias(
     name = "control_cc",
     actual = "//score/launch_manager/src/lm_control:lm_control",
 )

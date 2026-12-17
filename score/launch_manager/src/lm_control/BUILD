@@ -14,18 +14,47 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//tests/utils/bazel:unit_test.bzl", "lm_cc_test")
 
 cc_library(
-    name = "lm_control",
-    srcs = [
-        "src/details/ilm_control.cpp",
-    ],
+    name = "lm_control_api",
     hdrs = [
         "src/activation_type.hpp",
-        "src/details/lm_control_impl.hpp",
-        "src/details/lm_control_service.h",
         "src/fixed_string.hpp",
         "src/ilm_control.hpp",
         "src/run_target_activation_source.hpp",
     ],
+    include_prefix = "score/mw/lifecycle",
+    strip_include_prefix = "/score/launch_manager/src/lm_control/src",
+    visibility = ["//score/launch_manager:__subpackages__"],
+    deps = [
+        "//score/launch_manager:error",
+        "@score_baselibs//score/language/futurecpp",
+        "@score_baselibs//score/result",
+    ],
+)
+
+cc_library(
+    name = "lm_control_protocol",
+    hdrs = ["src/details/lm_control_protocol.hpp"],
+    include_prefix = "score/mw/lifecycle",
+    strip_include_prefix = "/score/launch_manager/src/lm_control/src",
+    visibility = [
+        "//score/launch_manager/src/daemon/src/control:__pkg__",
+        "//score/launch_manager/src/lm_control:__pkg__",
+    ],
+    deps = [
+        ":lm_control_api",
+        "//score/launch_manager:error",
+        "@score_baselibs//score/language/futurecpp",
+        "@score_baselibs//score/result",
+    ],
+)
+
+cc_library(
+    name = "lm_control",
+    srcs = [
+        "src/details/ilm_control.cpp",
+        "src/details/lm_control_impl.cpp",
+    ],
+    hdrs = ["src/details/lm_control_impl.hpp"],
     include_prefix = "score/mw/lifecycle",
     strip_include_prefix = "/score/launch_manager/src/lm_control/src",
     visibility = [
@@ -33,14 +62,13 @@ cc_library(
         "//tests:__subpackages__",
     ],
     deps = [
+        ":lm_control_api",
+        ":lm_control_protocol",
         "//score/launch_manager:error",
         "//score/launch_manager/src/daemon/src/common:log",
-        "@score_baselibs//score/concurrency:condition_variable",
         "@score_baselibs//score/language/futurecpp",
-        "@score_baselibs//score/language/safecpp/scoped_function:copyable_scoped_function",
-        "@score_baselibs//score/language/safecpp/scoped_function:scope",
         "@score_baselibs//score/result",
-        "@score_communication//score/mw/com",
+        "@score_communication//score/message_passing",
     ],
 )
 
@@ -49,10 +77,11 @@ lm_cc_test(
     srcs = ["src/details/lm_control_impl_UT.cpp"],
     deps = [
         ":lm_control",
+        ":lm_control_protocol",
         "//score/launch_manager:error",
         "@googletest//:gtest_main",
         "@score_baselibs//score/result",
-        "@score_communication//score/mw/com",
+        "@score_communication//score/message_passing:mock",
     ],
 )
 

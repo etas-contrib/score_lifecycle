@@ -15,8 +15,17 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <signal.h>
+
+#if __has_include(<linux/close_range.h>)
+#include <linux/close_range.h>
+#endif
+#ifndef CLOSE_RANGE_CLOEXEC
+/// @brief Flag of close_range(): set FD_CLOEXEC instead of closing (Linux 5.11), for sysroots without the header.
+#define CLOSE_RANGE_CLOEXEC (1U << 2)
+#endif
 
 #include "score/mw/launch_manager/common/log.hpp"
 #include "score/mw/launch_manager/common/signal_safe_log.hpp"
@@ -94,6 +103,22 @@ std::string_view rlimitResourceName(const int resource) noexcept
             return "RLIMIT_STACK";
         default:
             return "RLIMIT_<unknown>";
+    }
+}
+
+/// @brief Marks every descriptor except stdin, stdout and stderr as close-on-exec, so the new process inherits none
+///        of the Launch Manager's descriptors (e.g. the sockets of message_passing, which are not close-on-exec).
+/// @details The implementation should be async signal safe. handleComms() makes the comms descriptor inheritable
+///          again afterwards. syscall() is used instead of close_range(), because the C library may be older than the
+///          kernel. Requires Linux 5.11 or later.
+/// @warning This will sysexit if the call fails.
+void markInheritedDescriptorsCloseOnExec()
+{
+    constexpr unsigned int kFirstNonStdioFd = 3U;
+    if (::syscall(__NR_close_range, kFirstNonStdioFd, ~0U, CLOSE_RANGE_CLOEXEC) != 0)
+    {
+        static_cast<void>(signal_safe_log_errno(errno, "close_range(CLOSE_RANGE_CLOEXEC) failed"));
+        sysexit(EXIT_FAILURE);
     }
 }
 
@@ -279,6 +304,7 @@ OsalReturnType setSchedulingAndSecurity(const configuration::Sandbox& config)
 {
     resetSignalHandlersAndUnblock();
 
+    markInheritedDescriptorsCloseOnExec();
     handleComms(param);
 
     applyResourceLimits(param.config.deployment_config.sandbox);

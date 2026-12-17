@@ -29,8 +29,6 @@ cc_binary(
         "@score_baselibs//score/language/futurecpp",
         "@score_baselibs//score/result",
         "@score_baselibs//score/result:error",
-        "@score_baselibs//score/string_manipulation/arguments",
-        "@score_communication//score/mw/com",
     ],
 )
 

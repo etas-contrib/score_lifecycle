@@ -628,4 +628,10 @@ void ProcessGroupManager::registerActiveRunTargetCallback(ActivationCallbackT ca
     graph_->registerActiveRunTargetCallback(callback);
 }
 
+const IClientIdentities& ProcessGroupManager::trackedProcesses() const noexcept
+{
+    SCORE_LANGUAGE_FUTURECPP_ASSERT_MESSAGE(process_map_ != nullptr, "ProcessGroupManager not initialized");
+    return *process_map_;
+}
+
 }  // namespace score::mw::lifecycle::internal

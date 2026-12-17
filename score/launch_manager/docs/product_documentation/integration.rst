@@ -87,185 +87,28 @@ Select it with the label flag:
 ``--@score_lifecycle//config:watchdog_impl=//my/pkg:my_custom_watchdog``
 
 
-State manager mw::com config
-----------------------------
+State Manager connection
+------------------------
 
-An example ``mw::com`` config is provided with the following target
-``//score/launch_manager:example_com_config``.
-This is a single config that includes both **Launch Manager** and the
-**State Manager** instance definition so they can be used by both.
+The State Manager controls the **Launch Manager** through ``ILmControl``
+(``//score/launch_manager:control_cc``). The connection uses
+``score::message_passing`` from ``score_communication`` and needs no configuration:
 
+* The **Launch Manager** listens on the endpoint ``lm/lm_control``. On Linux this is the abstract Unix
+  domain socket ``lm/lm_control``, on QNX the resource manager path ``/mw_com/message_passing/lm/lm_control``.
+* Only a process the **Launch Manager** launched for a component with ``application_type`` ``State_Manager``
+  is admitted, and only one at a time. The **Launch Manager** identifies the process by the pid the kernel reports
+  for the connection. A wrapper script that starts the State Manager as a child, or a State Manager started by
+  hand, is not admitted.
+* ``ILmControl::Create()`` requires a non-empty instance specifier, but ignores its value. No ``mw::com``
+  configuration and no ``mw::com`` runtime initialization are needed.
+* Register the activation callback with ``register_run_target_activation_callback()`` and connect with
+  ``wait_for_connection()`` before reporting kRunning. Registering only stores the callback; results are not
+  buffered, so a State Manager that connects later misses the result of the initial activation. A request without
+  a connection makes one attempt to connect.
+* The State Manager and the **Launch Manager** must come from the same release: the protocol has no version field.
 
-For more information about the ``mw::com`` configuration please refer
-to their documentation and tutorial at documentation
-https://eclipse-score.github.io/communication/v0.6.0/score/mw/com/doc/tutorial/chapter_2/README.html#separate-configuration-files-for-provider-and-consumer
-
-LmControlService service type
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. dropdown:: LmControlService service type
-
-   .. literalinclude:: examples/mw_com_config.json
-      :language: json
-
-Service types
-"""""""""""""
-
-* **serviceTypeName**
-
-  ``.serviceTypes[].serviceTypeName: "/score/mw/lifecycle/LmControlService"`` - 
-  This is the name of the **Launch Manager** service.
-
-* **version**
-
-  ``.serviceTypes[].version: { "major": 1, "minor": 0 }`` - 
-  This is the version of the service interface.
-
-* **binding**
-
-  ``.serviceTypes[].bindings[].binding: "SHM"`` - 
-  This is the communication mechanism.
-
-  ``.serviceTypes[].bindings[].serviceId: 7101`` - 
-  This is the numeric identifier of the service for this binding.
-  Note this can be changed to any number, however, it has to be unique to any
-  other service used by this application.
-
-* **events**
-
-  ``.serviceTypes[].bindings[].events[]`` - 
-  Events offered by the service. Each event has a name and a numeric id.
-  Note the ID can be changed to any number, however, it has to be unique to any
-  other binding used by this application.
-
-  .. code-block:: json
-
-    {
-      "eventName": "ActivationResult",
-      "eventId": 1
-    }
-
-* **methods**
-
-  ``.serviceTypes[].bindings[].methods[]`` - 
-  Methods offered by the service. Each method has a name and a numeric id.
-  Note the ID can be changed to any number, however, it has to be unique to any
-  other binding used by this application.
-
-  .. code-block:: json
-
-    {
-      "methodName": "ActivateRunTarget",
-      "methodId": 2
-    },
-    {
-      "methodName": "GetActiveRunTarget",
-      "methodId": 3
-    }
-
-Service instances
-"""""""""""""""""
-
-The ``serviceInstances`` array defines the concrete instances of a service type.
-Two instances of ``LmControlService`` are required, one used by the
-**Launch Manager** (``LaunchManager/StateManager/Instance``) and one used by the
-**State Manager** (``StateManager/LaunchManager/Instance``).
-
-* **instanceSpecifier**
-
-  ``.serviceInstances[].instanceSpecifier: "LaunchManager/StateManager/Instance"`` - 
-  This is the name an application uses to look up the instance.
-
-* **serviceTypeName**
-
-  ``.serviceInstances[].serviceTypeName: "/score/mw/lifecycle/LmControlService"`` - 
-  This is the service type the instance is created from. It must match a
-  ``serviceTypeName`` in ``serviceTypes``.
-
-* **version**
-
-  ``.serviceInstances[].version: { "major": 1, "minor": 0 }``  -
-  This is the version of the service type and must match the one in ``serviceTypes``.
-
-* **instances**
-
-  ``.serviceInstances[].instances[].instanceId`` - 
-  Numeric identifier of the instance.
-  Note the ID can be changed to any number, however, it has to be unique to any
-  other instance used by this application.
-
-  ``.serviceInstances[].instances[].asil-level`` - 
-  Safety integrity level of the instance, either ``QM`` or ``ASIL-B``.
-
-  ``.serviceInstances[].instances[].binding`` - 
-  Communication mechanism, shall be ``SHM``.
-
-  ``.serviceInstances[].instances[].events[]`` - 
-  Per-method settings, for each method ``methodName``.
-
-  ``.serviceInstances[].instances[].events[].numberOfSampleSlots`` - 
-  Number of sample slots allocated for the event.
-  **This is only configured on the server instance** i.e.
-  ``LaunchManager/StateManager/Instance``.
-
-  ``.serviceInstances[].instances[].events[].maxSubscribers`` - 
-  Maximum number of simultaneous subscribers.
-  **This is only configured on the server instance** i.e.
-  ``LaunchManager/StateManager/Instance``.
-
-  ``.serviceInstances[].instances[].methods[]`` - 
-  Per-method settings, for each method ``methodName``.
-
-  ``.serviceInstances[].instances[].methods[].queueSize`` - 
-  Number of calls that can be queued by ``mw::com`` for the method.
-  The example configures 1 for both ``ActivateRunTarget`` and
-  ``GetActiveRunTarget``.
-
-  .. code-block:: json
-
-    {
-      "instanceId": 1,
-      "asil-level": "QM",
-      "binding": "SHM",
-      "events": [
-        {
-          "eventName": "ActivationResult",
-          "numberOfSampleSlots": 8,
-          "maxSubscribers": 1
-        }
-      ],
-      "methods": [
-        {
-          "methodName": "ActivateRunTarget",
-          "queueSize": 1
-        },
-        {
-          "methodName": "GetActiveRunTarget",
-          "queueSize": 1
-        }
-      ]
-    }
-
-* **global**
-
-  ``.global.asil-level: "QM"``
-
-  This is the default safety integrity level for the whole configuration.
-
-  ``.global.applicationID: <id>`` -
-  Numeric identifier of the application that uses this ``mw::com`` configuration.
-  The property is optional. If it is not set, ``mw::com`` falls back to the UID
-  of the process and logs a message.
-
-  **Each State Manager must use a unique** ``applicationID``.
-  See the `mw::com configuration tutorial <https://eclipse-score.github.io/communication/v0.6.0/score/mw/com/doc/tutorial/chapter_2/README.html#separate-configuration-files-for-provider-and-consumer>`_ for an explanation of this.
-
-  .. code-block:: json
-
-    "global": {
-      "asil-level": "QM",
-      "applicationID": 1000
-    }
+See :ref:`lm_known_limitations_state_manager_connection` for the limitations of the connection.
 
 Implementation
 ==============

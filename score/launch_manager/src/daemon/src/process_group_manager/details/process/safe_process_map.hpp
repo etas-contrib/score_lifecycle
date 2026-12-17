@@ -14,6 +14,8 @@
 #ifndef SAFE_PROCESS_MAP_HPP_INCLUDED
 #define SAFE_PROCESS_MAP_HPP_INCLUDED
 
+#include "score/mw/launch_manager/common/client_identities.hpp"
+#include "score/mw/launch_manager/common/identifier_hash.hpp"
 #include "score/mw/launch_manager/common/init_only_resource.hpp"
 #include "score/mw/launch_manager/osal/return_types.hpp"
 #include "score/mw/launch_manager/process_group_manager/details/icomponent_controller.hpp"
@@ -77,7 +79,8 @@ class SafeProcessMapInserter
 /// @brief The SafeProcessMap waits for both a component and exit status to be
 ///        registered under the same key, then invokes a callback with both
 ///        values.
-class SafeProcessMap final : public SafeProcessMapInserter
+/// @details It also identifies tracked processes by pid (IClientIdentities).
+class SafeProcessMap final : public SafeProcessMapInserter, public IClientIdentities
 {
   public:
     /// @brief Constructs a SafeProcessMap.
@@ -103,6 +106,13 @@ class SafeProcessMap final : public SafeProcessMapInserter
     /// @param component The component to insert.
     /// @return The outcome of the insertion, and the exit status on \c kMatched.
     SafeProcessMapInsertResult insertIfNotTerminated(osal::ProcessID key, IComponent* component) override;
+
+    /// @brief Identify a tracked process by its pid.
+    /// @details The lock is held only for the lookup.
+    /// @param pid The process ID to look up.
+    /// @return The identifier of the component tracked under @p pid, or std::nullopt if there is none (unknown pid,
+    ///         or only an exit status is stored for it).
+    [[nodiscard]] std::optional<IdentifierHash> identify(pid_t pid) const override;
 
   private:
     /// @brief Outcome of tryInsert(), together with the matched value on \c kMatched.
@@ -170,7 +180,7 @@ class SafeProcessMap final : public SafeProcessMapInserter
     std::pmr::unsynchronized_pool_resource pool_resource_;
 
     /// @brief Mutex which protects the map.
-    std::mutex map_mutex_;
+    mutable std::mutex map_mutex_;
 
     /// @brief Condition variable which is signalled whenever an entry is removed.
     std::condition_variable map_cv_;

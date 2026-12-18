@@ -23,11 +23,15 @@ description: Review a PR, branch, or local diff in eclipse-score/lifecycle for c
   - Critical: a safety, correctness, or crash issue.
   - Major: a missing requirement, test, or doc, or a rule violation.
   - Minor: style or a suggestion.
-
+- If a finding covers a mixture of review guidelines, use the severity from the highest rated guideline.
+- Only report issues that you have verified in the code. Do not speculate.
+- If you are unsure, say so in the finding and mark it as needing confirmation.
+- Review only the changeset. Do not report pre-existing problems, unless the change interacts with them or makes them worse.
+- Do not report findings on generated files, build output (`_build/`, `bazel-*`), or files unrelated to the change.
 
 ## Identify the changeset
-
-Code reviews may be requested with a changeset originating from a number of sources. Determine which one applies from the request, and ask the user if it is unclear.
+Code reviews may be requested with a changeset originating from a number of sources.
+Determine which one applies from the request, and ask the user if it is unclear.
 
 - **Upstream PR** (a PR number or URL is given):
   - `gh pr view <number> --repo eclipse-score/lifecycle` for the title, description, and linked issues.
@@ -44,32 +48,28 @@ Code reviews may be requested with a changeset originating from a number of sour
 
 Read the changed files in full where needed, not only the diff hunks, so findings are based on the surrounding code.
 
-### Reporting rules
-
-- Cite the file and line number (`path/to/file.cpp:123`) for every finding.
-- Only report issues that you have verified in the code. Do not speculate. If you are unsure, say so in the finding and mark it as needing confirmation.
-- Review only the changeset. Do not report pre-existing problems outside it, unless the change interacts with them or makes them worse.
-- Do not report findings on generated files, build output (`_build/`, `bazel-*`), or files unrelated to the change.
-
 ## Conduct a Code Review
 Check the changeset against the below guidelines.
+For each of the guidelines below, let the user with a checkbox, if the topic should be covered in review.
 
 ### Code Coverage
-
 - The repository aims to maintain 100% code coverage for all C++ code, if C++ code has been updated, code coverage needs to be checked.
 - Code coverage can be checked by running `bazel run //quality/coverage:run_coverage` ([see the coverage README.md](../../../quality/coverage/README.md)).
 
 ### Test Guidelines
 
 #### Unit Tests
-
 - Unit tests should be based on the [latest verification guidelines](https://eclipse-score.github.io/process_description//main/process_areas/verification/guidance/verification_specification.html).
 - The use of the Given/When/Then format is encouraged for new tests, but not enforced.
 - All tests that have been touched in the changeset should have the required test properties.
 - For GTest, properties are provided using the RecordProperty function, e.g. `RecordProperty("TestType", "boundary-values");`.
 
 #### Integration Tests
-- Tests should partially or fully verify a requirement. 
+- Tests should partially or fully verify a requirement.
+- Tests are linked to requirements in the `add_test_properties` decorator.
+- Ensure that the test actually tests the requirement.
+- If only part of the requirement is verified, ensure this is recorded as `partially_verified=[...]`.
+- If a requirement is fully verified, it can be linked using `fully_verifies=[...]`.
 
 ### Only asynchronous-signal-safe functions between fork() and execve()
 - It is only safe to call async-signal-safe functions between calls to `fork()` and `execve()`.
@@ -92,6 +92,7 @@ Check the changeset against the below guidelines.
 ### Documentation Guidelines
 - In general it is advised to update any relevant documentation at the same time that the implementation is changed.
 - To avoid large changesets, it is encouraged to split documentation changes into separate PRs.
+- Inconsistencies in documentation are generally treated as a major finding.
 
 #### Release Notes
 - When functionality is added or taken away, it is important to record the change in the [release notes](../../../docs/release/), so the change is visible to users.
@@ -101,8 +102,8 @@ Check the changeset against the below guidelines.
 - When deprecating an old API, we should try to provide at least one release where the API is documented as deprecated.
 - After this release, the old API can be completely removed.
 - This allows API users enough time to make the necessary changes.
-- Flag the removal of an API that was not documented as deprecated in at least one previous release (check the [release notes](../../../docs/release/)). Report it as Major.
-- Flag a deprecation that is not recorded in the release notes.
+- Flag the removal of an API that was not documented as deprecated in at least one previous release (check the [release notes](../../../docs/release/)), as Major.
+- Flag a deprecation that is not recorded in the release notes as Major.
 
 #### Detailed Design
 - The detailed design is split by component:
@@ -111,30 +112,38 @@ Check the changeset against the below guidelines.
 - Flag any points where the implementation deviates from the detailed design. 
 
 #### Feature Architecture
-
 - The feature architecture sources live [here](../../../docs/features/lifecycle/architecture).
 - These documents should always reflect the implemented lifecycle feature.
 - Also refer to the [Architecture Inspection Checklist](../../../docs/features/lifecycle/architecture/arc_inspection.rst)
 - Flag any points where the feature deviates from the architecture. 
 
-### Schema Versioning
+#### Requirements
+- Requirements must follow the formats documented [here](https://eclipse-score.github.io/process_description/main/process_areas/requirements_engineering/guidance/requirements_templates.html).
+- General hints on writing requirements can be found [here](https://eclipse-score.github.io/process_description/main/process_areas/requirements_engineering/guidance/requirements_guideline.html).
 
+### Schema Versioning
 - If a configuration schema is being updated, the schema version will need to be bumped if breaking changes have been made.
 - The schema version bump does not necessarily need to be made in the same PR/branch as the schema change, but must be planned before the next lifecycle release.
 
 ### Performance
-
-- Avoid busy loops. It is standard practice to add a small sleep in a busy loop to reduce CPU utilisation.
+- Avoid busy loops. If no alternative is available, it is standard practice to add a small sleep in a busy loop to reduce CPU utilisation.
 - Prefer lock-free data structures where possible. Locking can potentially introduce bottlenecks.
 
 ### Logging
-
 - Pay attention to logging frequency, we want to avoid filling logs with repeated messages.
 - Consider removing or throttling log messages when logging in frequently called areas.
 - We have guidelines dictating when certain log levels should be used (link TBC).
 
-## Display the findings
+### Spelling, grammar and typos
+- These findings can be treated as minor or major.
 
+## Display the findings
+- If there are no findings, display "🚀✨ Wow! No findings. I must not be working properly 🤣"
 - Findings should be displayed in a tabular format.
 - The table should include the following columns: ID, Location, Finding Description, Severity, Suggested Fix.
 - If more details are required that do not fit nicely in the table, the table can link to further descriptions below.
+- For ID, give each finding a number starting from 1.
+- For Location, cite the file and line number (`path/to/file.cpp:123`) for every finding.
+- For Finding Description, provide a concise summary of the finding.
+- For Severity, display one of Minor, Major or Critical.
+- For Suggested Fix, point to further description available below, e.g. `see Suggested Fix for #1 below`.

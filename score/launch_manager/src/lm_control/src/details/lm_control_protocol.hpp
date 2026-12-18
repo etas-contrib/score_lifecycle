@@ -64,6 +64,11 @@ enum class Status : std::uint8_t
     kOk = 0U,
     /// @brief The request failed; Reply::error tells why.
     kFailed = 1U,
+    /// @brief The connection is not admitted (another State Manager was admitted first) or the request was malformed.
+    ///        Nothing was done, and the connection is closed. Sent so that the client never waits for a reply that
+    ///        does not come: on QNX the server cannot close the connection, and an error from the request callback
+    ///        sends no reply.
+    kRejected = 2U,
 };
 
 /// @brief Request from the client.

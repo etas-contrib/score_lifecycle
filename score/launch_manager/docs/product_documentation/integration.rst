@@ -105,7 +105,7 @@ The State Manager controls the **Launch Manager** through ``ILmControl``
 * Register the activation callback with ``register_run_target_activation_callback()`` and connect with
   ``wait_for_connection()`` before reporting kRunning. Registering only stores the callback; results are not
   buffered, so a State Manager that connects later misses the result of the initial activation. A request without
-  a connection makes one attempt to connect.
+  a connection makes one attempt to connect and waits up to 500 ms for it.
 * The State Manager and the **Launch Manager** must come from the same release: the protocol has no version field.
 
 See :ref:`lm_known_limitations_state_manager_connection` for the limitations of the connection.

@@ -59,9 +59,15 @@ State Manager connection (ILmControl)
 * Only processes the Launch Manager launched directly for a ``State_Manager`` component are admitted. A wrapper
   that starts the State Manager as a child is not admitted, and neither is a manual start.
 * The Launch Manager rejects every connection it does not admit, also one from the State Manager before the Launch
-  Manager knows its pid. ``wait_for_connection()`` connects again every 5 ms until its timeout; a process that is
-  never admitted (e.g. a second State Manager) therefore fails only at the timeout, not at once. A request without a
-  connection makes a single attempt.
+  Manager knows its pid. ``wait_for_connection()`` connects again, with a 5 ms pause between attempts, until its
+  timeout; a process that is never admitted (e.g. a second State Manager) therefore fails only at the timeout, not at
+  once. A request without a connection makes a single attempt and waits up to 500 ms for it.
+* ``wait_for_connection()`` may return later than its timeout: it checks the stop token at least every 10 ms, closing a
+  rejected connection takes 10 ms or more, and an accepted attempt waits for the reply to its first request without a
+  timeout.
+* While the Launch Manager does not listen, message_passing retries the connection at intervals growing from 50 ms to
+  5 s, so a State Manager that waits long before the Launch Manager listens connects up to 5 s late. The Launch
+  Manager listens before it launches any process, so this matters only for a Launch Manager that is not running.
 * Each connection attempt costs the Launch Manager one heap allocation and release (message_passing allocates the
   connection before it decides about it), so a local process that connects in a loop causes allocation churn and
   CPU load in the Launch Manager.

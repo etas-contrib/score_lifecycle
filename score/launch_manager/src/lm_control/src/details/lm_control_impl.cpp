@@ -68,11 +68,6 @@ constexpr score::message_passing::IClientFactory::ClientConfig kClientConfig{
     false,  // sync_first_connect
 };
 
-/// @brief How long to wait for the first connection attempt on the engine thread.
-constexpr std::chrono::milliseconds kFirstConnectWait{20};
-/// @brief Pause between two checks of the connection state.
-constexpr std::chrono::milliseconds kStatePollInterval{1};
-
 /// @brief Creates the message_passing engine of an instance. It logs warnings and errors only.
 std::shared_ptr<score::message_passing::Engine> makeEngine()
 {
@@ -84,6 +79,20 @@ std::shared_ptr<score::message_passing::Engine> makeEngine()
                 score::message_passing::GetCerrLogger()(severity, items);
             }
         });
+}
+
+/// @brief Longest wait for a state change before the stop token is checked again.
+constexpr std::chrono::milliseconds kStopCheckInterval{10};
+
+/// @brief Returns now + @p timeout, saturated at the latest representable time point.
+/// @details Adding a large timeout (e.g. milliseconds::max()) to now() directly would overflow the clock's
+///          representation (nanoseconds).
+std::chrono::steady_clock::time_point deadlineAfter(std::chrono::milliseconds timeout) noexcept
+{
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point now = Clock::now();
+    const auto latest = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - now);
+    return (timeout >= latest) ? Clock::time_point::max() : (now + timeout);
 }
 
 lm_control::Request makeRequest(lm_control::Command command) noexcept
@@ -111,12 +120,12 @@ score::Result<void> LmControlImpl::wait_for_connection(
         return score::MakeUnexpected(ExecErrc::kCommunicationError);
     }
 
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    const auto deadline = deadlineAfter(timeout);
     for (;;)
     {
         {
             std::lock_guard lock{mutex_};
-            if (tryConnectLocked())
+            if (tryConnectLocked(deadline, stop_token))
             {
                 return {};
             }
@@ -183,40 +192,58 @@ score::Result<RunTargetName> LmControlImpl::get_active_run_target()
     return run_target;
 }
 
-bool LmControlImpl::tryConnectLocked()
+bool LmControlImpl::tryConnectLocked(std::chrono::steady_clock::time_point deadline,
+                                     const score::cpp::stop_token& stop_token)
 {
-    if ((connection_ != nullptr) && (connection_->GetState() == IClientConnection::State::kReady))
+    if (admitted_ && (connection_ != nullptr) && (connection_->GetState() == IClientConnection::State::kReady))
     {
         return true;
     }
+    admitted_ = false;
 
-    // The destructor of a connection stops it and waits until it is stopped.
-    connection_.reset();
-
-    const score::message_passing::ServiceProtocolConfig protocol{
-        endpoint_, lm_control::kMaxRequestSize, lm_control::kMaxReplySize, lm_control::kMaxNotifySize};
-    connection_ = factory_.Create(protocol, kClientConfig);
+    // Keep a connection that is still connecting (message_passing keeps trying in the background); replace any other.
+    if ((connection_ != nullptr) && (connection_->GetState() != IClientConnection::State::kStarting))
+    {
+        // The destructor of a connection stops it and waits until it is stopped.
+        connection_.reset();
+    }
     if (connection_ == nullptr)
     {
+        const score::message_passing::ServiceProtocolConfig protocol{
+            endpoint_, lm_control::kMaxRequestSize, lm_control::kMaxReplySize, lm_control::kMaxNotifySize};
+        connection_ = factory_.Create(protocol, kClientConfig);
+        if (connection_ == nullptr)
+        {
+            return false;
+        }
+        connection_->Start(
+            [this](IClientConnection::State) {
+                {
+                    std::lock_guard lock{state_mutex_};
+                }
+                state_changed_.notify_all();
+            },
+            [this](score::cpp::span<const std::uint8_t> message) {
+                onNotify(message);
+            });
+    }
+
+    const IClientConnection::State state = waitWhileStarting(deadline, stop_token);
+    if (state == IClientConnection::State::kStarting)
+    {
+        // Not connected yet (the Launch Manager does not listen, or the engine thread did not get to it): keep the
+        // connection, message_passing keeps trying.
         return false;
     }
-    connection_->Start(IClientConnection::StateCallback{}, [this](score::cpp::span<const std::uint8_t> message) {
-        onNotify(message);
-    });
-    const auto give_up = std::chrono::steady_clock::now() + kFirstConnectWait;
-    while ((connection_->GetState() == IClientConnection::State::kStarting) &&
-           (std::chrono::steady_clock::now() < give_up))
+    if (state != IClientConnection::State::kReady)
     {
-        std::this_thread::sleep_for(kStatePollInterval);
-    }
-    if (connection_->GetState() != IClientConnection::State::kReady)
-    {
-        // Not listening, or rejected (QNX): give up instead of letting message_passing retry in the background.
+        // Rejected (QNX) or closed.
         connection_.reset();
         return false;
     }
 
-    // Any reply proves that the connection is admitted. A rejected connection fails here (Linux).
+    // Any reply but kRejected proves that the connection is admitted. A connection rejected when it was opened fails
+    // here (Linux); one that lost the admission to another State Manager connection gets kRejected.
     const auto probe = sendLocked(makeRequest(lm_control::Command::kGetActive));
     if (!probe.has_value())
     {
@@ -224,8 +251,32 @@ bool LmControlImpl::tryConnectLocked()
         connection_.reset();
         return false;
     }
+    if (probe->status == lm_control::Status::kRejected)
+    {
+        LM_LOG_DEBUG() << "LmControl: connection not admitted";
+        connection_.reset();
+        return false;
+    }
+    admitted_ = true;
     LM_LOG_DEBUG() << "LmControl: connected to the Launch Manager";
     return true;
+}
+
+IClientConnection::State LmControlImpl::waitWhileStarting(std::chrono::steady_clock::time_point deadline,
+                                                          const score::cpp::stop_token& stop_token)
+{
+    std::unique_lock lock{state_mutex_};
+    for (;;)
+    {
+        const IClientConnection::State state = connection_->GetState();
+        const auto now = std::chrono::steady_clock::now();
+        if ((state != IClientConnection::State::kStarting) || stop_token.stop_requested() || (now >= deadline))
+        {
+            return state;
+        }
+        const auto wake_up = (deadline - now > kStopCheckInterval) ? (now + kStopCheckInterval) : deadline;
+        static_cast<void>(state_changed_.wait_until(lock, wake_up));
+    }
 }
 
 score::cpp::expected<lm_control::Reply, score::os::Error> LmControlImpl::sendLocked(const lm_control::Request& request)
@@ -254,7 +305,7 @@ score::Result<lm_control::Reply> LmControlImpl::call(const lm_control::Request& 
     }
 
     std::lock_guard lock{mutex_};
-    if (!tryConnectLocked())
+    if (!tryConnectLocked(deadlineAfter(kRequestConnectTimeout), score::cpp::stop_token{}))
     {
         LM_LOG_ERROR() << "LmControl: not connected to the Launch Manager";
         return score::MakeUnexpected(ExecErrc::kCommunicationError);
@@ -263,6 +314,13 @@ score::Result<lm_control::Reply> LmControlImpl::call(const lm_control::Request& 
     if (!reply.has_value())
     {
         LM_LOG_ERROR() << "LmControl: request failed:" << reply.error().ToString();
+        connection_.reset();
+        return score::MakeUnexpected(ExecErrc::kCommunicationError);
+    }
+    if ((reply->status != lm_control::Status::kOk) && (reply->status != lm_control::Status::kFailed))
+    {
+        LM_LOG_ERROR() << "LmControl: the Launch Manager rejected the request, status"
+                       << static_cast<std::uint32_t>(reply->status);
         connection_.reset();
         return score::MakeUnexpected(ExecErrc::kCommunicationError);
     }

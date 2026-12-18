@@ -466,7 +466,8 @@ TEST_F(ControlServerTest, OfTwoAcceptedConnectionsTheFirstToRequestIsAdmitted)
     RecordProperty(
         "Description",
         "If two State Manager connections were accepted before either sent a request, the first request admits its "
-        "connection; the request of the other one fails without a reply.");
+        "connection; the request of the other one is answered with kRejected, so the client does not wait forever "
+        "(QNX), and fails, which closes the connection (Linux).");
 
     MockedServerConnection first{kStateManagerPid};
     MockedServerConnection second{kSecondStateManagerPid};
@@ -478,7 +479,10 @@ TEST_F(ControlServerTest, OfTwoAcceptedConnectionsTheFirstToRequestIsAdmitted)
 
     ASSERT_FALSE(failed.has_value());
     EXPECT_EQ(failed.error(), score::os::Error::createFromErrno(EACCES));
-    EXPECT_EQ(first.replyCount(), 0U);
+    ASSERT_EQ(first.replyCount(), 1U);
+    const auto rejected = first.lastReply<lm_control::Reply>();
+    ASSERT_TRUE(rejected.has_value());
+    EXPECT_EQ(rejected->status, Status::kRejected);
 
     run_targets_.settle(kRunning, RunTargetActivationSource::kStateManagerRequest);
     EXPECT_TRUE(first.notifications<lm_control::ActivationResult>().empty());
@@ -558,7 +562,9 @@ TEST_F(ControlServerTest, UnknownCommandOfTheStateManagerFails)
 
 TEST_F(ControlServerTest, MalformedRequestIsAProtocolError)
 {
-    RecordProperty("Description", "A request of the wrong size is answered with EPROTO, which closes the connection.");
+    RecordProperty(
+        "Description",
+        "A request of the wrong size is answered with kRejected and fails with EPROTO, which closes the connection.");
 
     MockedServerConnection connection{kStateManagerPid};
     ASSERT_TRUE(endpoint_.connect(connection));
@@ -568,7 +574,11 @@ TEST_F(ControlServerTest, MalformedRequestIsAProtocolError)
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), score::os::Error::createFromErrno(EPROTO));
-    EXPECT_EQ(connection.replyCount(), 0U);
+    ASSERT_EQ(connection.replyCount(), 1U);
+    const auto rejected = connection.lastReply<lm_control::Reply>();
+    ASSERT_TRUE(rejected.has_value());
+    EXPECT_EQ(rejected->status, Status::kRejected);
+    EXPECT_TRUE(run_targets_.requests().empty());
 }
 
 TEST_F(ControlServerTest, ResultCarriesRunTargetAndSource)

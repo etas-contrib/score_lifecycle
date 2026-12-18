@@ -48,7 +48,7 @@ using RunTargetName = FixedString<kMaxRunTargetNameLength>;
 /// @par Connection
 /// The instance connects to the Launch Manager over message_passing in
 /// wait_for_connection(). A request without a connection makes one attempt to
-/// connect. Call wait_for_connection() before reporting kRunning: activation
+/// connect and waits up to 500 ms for it. Call wait_for_connection() before reporting kRunning: activation
 /// results are not buffered. The Launch Manager admits only a process it
 /// launched for a `State_Manager` component, one at a time; use one instance per
 /// process.
@@ -113,8 +113,18 @@ class ILmControl
     /// just launched State Manager may need a few attempts until the Launch
     /// Manager knows its process.
     ///
-    /// @param[in] timeout     Maximum time to wait for the connection.
-    /// @param[in] stop_token  Allows another thread to abort the wait early. A default
+    /// An attempt waits for the connection until the timeout or a stop request.
+    /// A connection that is still connecting then is kept: while the Launch
+    /// Manager does not listen, message_passing keeps trying in the background,
+    /// at intervals growing from 50 ms to 5 s. A rejected attempt is followed
+    /// by a new one after a 5 ms pause. The call may return later than the
+    /// timeout: the stop token is checked at least every 10 ms, closing a
+    /// rejected connection takes 10 ms or more, and an accepted attempt waits
+    /// for the Launch Manager's reply without a timeout.
+    ///
+    /// @param[in] timeout     How long to wait for the connection; no attempt is
+    ///                        started after it.
+    /// @param[in] stop_token  Allows another thread to end the wait early. A default
     ///                        constructed token can never be stopped.
     ///
     /// @returns void once connected.

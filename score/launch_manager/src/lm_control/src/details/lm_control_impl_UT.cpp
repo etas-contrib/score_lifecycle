@@ -74,9 +74,10 @@ class MockedClientEndpoint
             });
         ON_CALL(connection, Start(_, _))
             .WillByDefault([this](
-                               score::message_passing::IClientConnection::StateCallback,
+                               score::message_passing::IClientConnection::StateCallback state_callback,
                                score::message_passing::IClientConnection::NotifyCallback notify_callback) {
                 std::lock_guard lock{mutex_};
+                state_callback_ = std::move(state_callback);
                 notify_callback_ = std::move(notify_callback);
                 state = start_state.load();
             });
@@ -109,6 +110,19 @@ class MockedClientEndpoint
         }
     }
 
+    /// @brief The connection that is starting gets connected, like message_passing's background retry does once
+    ///        the server listens: the state changes to kReady and the state callback runs, on the calling thread.
+    void becomeReady()
+    {
+        start_state = State::kReady;
+        state = State::kReady;
+        std::lock_guard lock{mutex_};
+        if (!state_callback_.empty())
+        {
+            state_callback_(State::kReady);
+        }
+    }
+
     /// @brief The server closed the connection.
     void closeByServer()
     {
@@ -134,6 +148,7 @@ class MockedClientEndpoint
   private:
     mutable std::mutex mutex_;
     std::string endpoint_name_;
+    score::message_passing::IClientConnection::StateCallback state_callback_;
     score::message_passing::IClientConnection::NotifyCallback notify_callback_;
 };
 
@@ -156,6 +171,14 @@ class FakeLaunchManager
     {
         std::lock_guard lock{mutex_};
         rejections_ = count;
+    }
+
+    /// @brief The next @p count requests are answered with kRejected, like on a connection that lost the admission to
+    ///        another State Manager connection.
+    void rejectWithReply(int count)
+    {
+        std::lock_guard lock{mutex_};
+        rejections_with_reply_ = count;
     }
 
     /// @brief All requests fail like on a connection the Launch Manager rejected (Linux), until called with false.
@@ -213,13 +236,21 @@ class FakeLaunchManager
                 rejections_ = std::max(0, rejections_ - 1);
                 return score::cpp::make_unexpected(score::os::Error::createFromErrno(ECONNRESET));
             }
-            if (fail_next_.has_value())
+            if (rejections_with_reply_ > 0)
+            {
+                --rejections_with_reply_;
+                reply = lm_control::makeReply(Status::kRejected);
+            }
+            else if (fail_next_.has_value())
             {
                 const int error_number = fail_next_.value();
                 fail_next_.reset();
                 return score::cpp::make_unexpected(score::os::Error::createFromErrno(error_number));
             }
-            reply = (request->command == Command::kActivate) ? activate_reply_ : get_active_reply_;
+            else
+            {
+                reply = (request->command == Command::kActivate) ? activate_reply_ : get_active_reply_;
+            }
         }
         const auto bytes = lm_control::bytesOf(reply);
         std::copy(bytes.begin(), bytes.end(), buffer.begin());
@@ -228,6 +259,7 @@ class FakeLaunchManager
 
     mutable std::mutex mutex_;
     int rejections_{0};
+    int rejections_with_reply_{0};
     bool reject_all_{false};
     lm_control::Reply activate_reply_{lm_control::makeReply(Status::kOk)};
     lm_control::Reply get_active_reply_{lm_control::makeReply(Status::kOk)};
@@ -291,6 +323,37 @@ TEST_F(LmControlImplTest, ReconnectsWhileRejected)
     EXPECT_EQ(endpoint_.connections_created, 4);
 }
 
+TEST_F(LmControlImplTest, RejectedProbeIsNotAdmitted)
+{
+    RecordProperty(
+        "Description",
+        "A probe answered with kRejected (another State Manager connection was admitted first) does not count as "
+        "admitted: the connection is closed and wait_for_connection() connects again.");
+
+    launch_manager_.rejectWithReply(2);
+
+    ASSERT_TRUE(lm_control_.wait_for_connection(1s, {}).has_value());
+    EXPECT_EQ(launch_manager_.count(Command::kGetActive), 3U);
+    EXPECT_EQ(endpoint_.connections_created, 3);
+}
+
+TEST_F(LmControlImplTest, RejectedRequestDropsTheConnection)
+{
+    RecordProperty(
+        "Description", "A request answered with kRejected returns kCommunicationError and drops the connection.");
+
+    ASSERT_TRUE(lm_control_.wait_for_connection(100ms, {}).has_value());
+    launch_manager_.rejectWithReply(1);
+
+    const auto failed = lm_control_.activate_run_target(RunTargetName{"Startup"}, ActivationType::Queued);
+    ASSERT_FALSE(failed.has_value());
+    EXPECT_EQ(failed.error(), ExecErrc::kCommunicationError);
+
+    // The connection was dropped: the next request connects again.
+    EXPECT_TRUE(lm_control_.activate_run_target(RunTargetName{"Startup"}, ActivationType::Queued).has_value());
+    EXPECT_EQ(endpoint_.connections_created, 2);
+}
+
 TEST_F(LmControlImplTest, RequestsTryToConnectOnce)
 {
     RecordProperty(
@@ -329,7 +392,9 @@ TEST_F(LmControlImplTest, WaitForConnectionEndsAtTheTimeoutWhenRejected)
 TEST_F(LmControlImplTest, WaitForConnectionEndsAtTheTimeoutOrOnStop)
 {
     RecordProperty(
-        "Description", "Without a Launch Manager, wait_for_connection() retries until the timeout or a stop request.");
+        "Description",
+        "Without a Launch Manager, wait_for_connection() waits for the connection that is still connecting until the "
+        "timeout or a stop request, and keeps it for the next attempt.");
 
     endpoint_.start_state = State::kStarting;
 
@@ -338,7 +403,7 @@ TEST_F(LmControlImplTest, WaitForConnectionEndsAtTheTimeoutOrOnStop)
     ASSERT_FALSE(timed_out.has_value());
     EXPECT_EQ(timed_out.error(), ExecErrc::kCommunicationError);
     EXPECT_GE(std::chrono::steady_clock::now() - start, 50ms);
-    EXPECT_GT(endpoint_.connections_created, 1);
+    EXPECT_EQ(endpoint_.connections_created, 1);
 
     score::cpp::stop_source stop_source;
     std::thread stopper{[&stop_source]() {
@@ -351,6 +416,33 @@ TEST_F(LmControlImplTest, WaitForConnectionEndsAtTheTimeoutOrOnStop)
     ASSERT_FALSE(stopped.has_value());
     EXPECT_EQ(stopped.error(), ExecErrc::kCommunicationError);
     EXPECT_LT(std::chrono::steady_clock::now() - stop_start, 30s);
+    EXPECT_EQ(endpoint_.connections_created, 1);
+}
+
+TEST_F(LmControlImplTest, WaitForConnectionWithTheLargestTimeoutWaitsUntilStopped)
+{
+    RecordProperty(
+        "Description",
+        "A timeout of milliseconds::max() does not overflow the deadline: wait_for_connection() keeps trying until "
+        "a stop is requested, and connects at once if admitted.");
+
+    launch_manager_.rejectAll(true);
+    score::cpp::stop_source stop_source;
+    std::thread stopper{[&stop_source]() {
+        std::this_thread::sleep_for(100ms);
+        stop_source.request_stop();
+    }};
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto stopped = lm_control_.wait_for_connection(std::chrono::milliseconds::max(), stop_source.get_token());
+    stopper.join();
+
+    ASSERT_FALSE(stopped.has_value());
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 100ms);
+    EXPECT_GT(launch_manager_.count(Command::kGetActive), 1U);
+
+    launch_manager_.rejectAll(false);
+    EXPECT_TRUE(lm_control_.wait_for_connection(std::chrono::milliseconds::max(), {}).has_value());
 }
 
 TEST_F(LmControlImplTest, WaitForConnectionConnectsOnceTheLaunchManagerListens)
@@ -360,14 +452,34 @@ TEST_F(LmControlImplTest, WaitForConnectionConnectsOnceTheLaunchManagerListens)
     endpoint_.start_state = State::kStarting;
     std::thread starter{[this]() {
         std::this_thread::sleep_for(50ms);
-        endpoint_.start_state = State::kReady;
+        endpoint_.becomeReady();
     }};
 
     const auto result = lm_control_.wait_for_connection(30s, {});
     starter.join();
 
     ASSERT_TRUE(result.has_value());
-    EXPECT_GT(endpoint_.connections_created, 1);
+    EXPECT_EQ(endpoint_.connections_created, 1);
+}
+
+TEST_F(LmControlImplTest, RequestWaitsForTheConnectionThatIsStillConnecting)
+{
+    RecordProperty(
+        "Description",
+        "A request without a connection waits for its connection attempt (up to 500 ms), so a slow connection "
+        "under load does not fail the request.");
+
+    endpoint_.start_state = State::kStarting;
+    std::thread starter{[this]() {
+        std::this_thread::sleep_for(100ms);
+        endpoint_.becomeReady();
+    }};
+
+    const auto active = lm_control_.get_active_run_target();
+    starter.join();
+
+    ASSERT_TRUE(active.has_value());
+    EXPECT_EQ(endpoint_.connections_created, 1);
 }
 
 TEST_F(LmControlImplTest, RequestsFailWithoutLaunchManager)
@@ -376,9 +488,11 @@ TEST_F(LmControlImplTest, RequestsFailWithoutLaunchManager)
 
     endpoint_.start_state = State::kStarting;
 
+    const auto start = std::chrono::steady_clock::now();
     const auto activated = lm_control_.activate_run_target(RunTargetName{"Startup"}, ActivationType::Queued);
     ASSERT_FALSE(activated.has_value());
     EXPECT_EQ(activated.error(), ExecErrc::kCommunicationError);
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 500ms);
 
     const auto active = lm_control_.get_active_run_target();
     ASSERT_FALSE(active.has_value());

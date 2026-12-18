@@ -39,7 +39,8 @@ namespace score::mw::lifecycle::internal
 ///          and only while no State Manager is admitted. The process is identified by the pid the kernel reports for
 ///          the connection. Every other connection is rejected in the connect callback, so it is never kept.
 ///          The first request admits an accepted connection. If another State Manager connection was admitted in
-///          between, the request fails without a reply. Only the admitted connection receives activation results.
+///          between, the request is answered with lm_control::Status::kRejected and the connection is closed (on
+///          QNX by the client). Only the admitted connection receives activation results.
 ///          The connection is not admitted in the connect callback already, because message_passing may still drop it
 ///          after that callback without calling the disconnect callback (QNX).
 ///          Requests are served on the engine thread of the server factory. Activation results are sent by the
@@ -87,6 +88,13 @@ class ControlServer final
     score::cpp::expected_blank<score::os::Error> onRequest(
         score::message_passing::IServerConnection& connection,
         score::cpp::span<const std::uint8_t> message);
+
+    /// @brief Replies kRejected and returns @p error, which closes the connection (Linux).
+    /// @details Always reply before failing: on QNX an error from the request callback sends no reply and does not
+    ///          close the connection, so the client would wait for the reply forever.
+    static score::cpp::expected_blank<score::os::Error> reject(
+        score::message_passing::IServerConnection& connection,
+        std::int32_t error);
 
     /// @brief Admits @p connection on its first request. Returns false if another connection is admitted.
     bool admit(score::message_passing::IServerConnection& connection);

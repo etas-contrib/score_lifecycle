@@ -27,6 +27,7 @@
 #include <score/stop_token.hpp>
 
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -52,6 +53,8 @@ class LmControlImpl final : public ILmControl
   public:
     /// @brief Pause between two connection attempts in wait_for_connection().
     static constexpr std::chrono::milliseconds kConnectRetryInterval{5};
+    /// @brief How long a request without a connection waits for its one connection attempt.
+    static constexpr std::chrono::milliseconds kRequestConnectTimeout{500};
 
     /// @param endpoint Name of the Launch Manager's endpoint.
     /// @param factory  Creates the connections; must outlive this object. For tests only: by default the instance
@@ -70,8 +73,16 @@ class LmControlImpl final : public ILmControl
 
   private:
     /// @brief One connection attempt, unless admitted already. The caller holds mutex_.
+    /// @details Waits for the outcome until @p deadline or a stop request. A connection that is still connecting then
+    ///          is kept (message_passing keeps trying in the background), and the next attempt waits for it again.
     /// @return True if the connection is admitted.
-    bool tryConnectLocked();
+    bool tryConnectLocked(std::chrono::steady_clock::time_point deadline, const score::cpp::stop_token& stop_token);
+
+    /// @brief Waits until connection_ is no longer kStarting, @p deadline passed or a stop is requested.
+    /// @return The state of connection_.
+    score::message_passing::IClientConnection::State waitWhileStarting(
+        std::chrono::steady_clock::time_point deadline,
+        const score::cpp::stop_token& stop_token);
 
     /// @brief Sends @p request and waits for the reply. The caller holds mutex_ and has a connection.
     /// @return The reply, or an error: EPROTO if the reply does not have the size of a Reply, or the transport error.
@@ -91,14 +102,21 @@ class LmControlImpl final : public ILmControl
     score::message_passing::IClientFactory& factory_;
     const std::string endpoint_;
 
-    /// @brief Guards connection_; serializes connecting and requests.
+    /// @brief Guards connection_ and admitted_; serializes connecting and requests.
     std::mutex mutex_;
+    /// @brief Whether connection_ passed the probe.
+    bool admitted_{false};
+
+    /// @brief Signalled by the state callback of connection_ (engine thread) on every state change.
+    std::mutex state_mutex_;
+    std::condition_variable state_changed_;
 
     /// @brief Guards callback_. Taken on the engine thread, so never while waiting for a reply.
     std::mutex callback_mutex_;
     ActivationCallback callback_;
 
-    /// @brief Set only while admitted. Declared last: destroyed first, which waits for a running notification.
+    /// @brief The connection, admitted or still connecting. Declared last: destroyed first, which waits for a running
+    ///        notification or state callback.
     score::cpp::pmr::unique_ptr<score::message_passing::IClientConnection> connection_;
 };
 

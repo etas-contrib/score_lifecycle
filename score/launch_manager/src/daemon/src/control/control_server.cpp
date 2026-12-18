@@ -185,14 +185,12 @@ score::cpp::expected_blank<score::os::Error> ControlServer::onRequest(
     {
         LM_LOG_ERROR() << "Malformed lm_control request of size" << message.size() << "from pid"
                        << connection.GetClientIdentity().pid;
-        // An error closes the connection (Linux).
-        return score::cpp::make_unexpected(score::os::Error::createFromErrno(EPROTO));
+        return reject(connection, EPROTO);
     }
 
     if (!isAdmitted(connection) && !admit(connection))
     {
-        // An error closes the connection (Linux); on QNX the client gets the error and closes it.
-        return score::cpp::make_unexpected(score::os::Error::createFromErrno(EACCES));
+        return reject(connection, EACCES);
     }
 
     lm_control::Reply reply{};
@@ -210,6 +208,14 @@ score::cpp::expected_blank<score::os::Error> ControlServer::onRequest(
             break;
     }
     return connection.Reply(bytesOf(reply));
+}
+
+score::cpp::expected_blank<score::os::Error> ControlServer::reject(IServerConnection& connection, std::int32_t error)
+{
+    // The rejection is final whether or not the reply reaches the client. On Linux the returned error closes the
+    // connection; on QNX it is ignored, and the client closes the connection when it receives kRejected.
+    static_cast<void>(connection.Reply(bytesOf(lm_control::makeReply(lm_control::Status::kRejected))));
+    return score::cpp::make_unexpected(score::os::Error::createFromErrno(error));
 }
 
 bool ControlServer::admit(IServerConnection& connection)
